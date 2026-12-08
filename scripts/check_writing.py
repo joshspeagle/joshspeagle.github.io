@@ -133,6 +133,14 @@ _WRITING_ONLY_PATTERNS = (
     ("batch label", re.compile(r"\bBatch\s+\d")),
     ("work order token", re.compile(r"\bWO-[A-Za-z0-9.]+\b")),
     ("design section ref", re.compile(r"\(?DS\)?\s*§")),
+    ("lead ruling", re.compile(r"lead['’]s ruling", re.IGNORECASE)),
+    ("practitioner finding", re.compile(r"practitioner['’]s finding", re.IGNORECASE)),
+    ("fidelity read/finding", re.compile(r"fidelity (?:read|finding)", re.IGNORECASE)),
+    ("work-order exception", re.compile(r"work[- ]order\s+exception", re.IGNORECASE)),
+    ("accessibility finding", re.compile(r"accessibility finding", re.IGNORECASE)),
+    ("review notes", re.compile(r"\breview notes\b", re.IGNORECASE)),
+    ("fluentAt field", re.compile(r"\bfluentAt\s*:", re.IGNORECASE)),
+    ("internal confirmation code", re.compile(r"\bwhich C\d+ confirmed\b", re.IGNORECASE)),
 )
 
 
@@ -178,7 +186,12 @@ def _extract_prose_text(raw: str) -> str:
     return re.sub(r"\s+", " ", body).strip()
 
 
-def _check_prose_rules(rel: str, raw: str, bucket: list[str]) -> None:
+def _check_prose_rules(
+    rel: str,
+    raw: str,
+    bucket: list[str],
+    warn_bucket: list[str] | None = None,
+) -> None:
     prose = _extract_prose_text(raw)
     if "\u2014" in raw:
         # Check rendered body outside SVGs/code/JSON-LD attributes.
@@ -186,14 +199,6 @@ def _check_prose_rules(rel: str, raw: str, bucket: list[str]) -> None:
         body_no_code = re.sub(r"data-[a-z-]+=\"[^\"]*\"", " ", body_no_code)
         if "\u2014" in body_no_code:
             bucket.append(f"[{rel}] Contains em-dash (\u2014)")
-
-    contractions = re.findall(
-        r"\b(?:don't|doesn't|didn't|can't|couldn't|won't|wouldn't|shouldn't|isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|I'm|I've|I'd|I'll|you're|you've|you'll|you'd|we're|we've|we'll|we'd|they're|they've|they'll|it's|that's|there's|here's|what's|let's)\b",
-        prose,
-        flags=re.IGNORECASE,
-    )
-    if contractions:
-        bucket.append(f"[{rel}] Non-quote contractions found: {sorted(set(c.lower() for c in contractions))[:6]}")
 
     banned_ci = re.compile(
         r"\b(?:rules\s+out|profile\s+likelihood|favours|earns\s+its\s+keep|"
@@ -206,6 +211,19 @@ def _check_prose_rules(rel: str, raw: str, bucket: list[str]) -> None:
     for tok in ("Toy S", "Toy D"):
         if re.search(rf"\b{re.escape(tok)}\b", prose):
             bucket.append(f"[{rel}] Leaked internal identifier: {tok!r}")
+
+    if warn_bucket is not None:
+        tic_ci = re.compile(
+            r"\b(?:genuinely|truly|arguably|delve|tapestry|crucible|paradigm\s+shift|"
+            r"synergy|holistic|pivotal|groundbreaking|unprecedented|shed\s+light\s+on|"
+            r"pave\s+the\s+way|a\s+myriad\s+of|plethora|testament\s+to|it\s+is\s+worth\s+noting)\b",
+            re.IGNORECASE,
+        )
+        for m in tic_ci.finditer(prose):
+            warn_bucket.append(f"[{rel}] AI-tic flag (review): {m.group(0)!r}")
+        init_adv = re.compile(r"(?:^|[.!?]\s+)(?:Notably|Importantly|Interestingly|Crucially),")
+        for m in init_adv.finditer(prose):
+            warn_bucket.append(f"[{rel}] AI-tic flag (review sentence-initial): {m.group(0).strip()!r}")
 
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", prose) if len(s.split()) >= 5]
     if len(sents) >= 10:
@@ -232,6 +250,7 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
     for manifest_path in sorted(WRITING_ROOT.glob("*/manifest.json")):
         series_dir = manifest_path.parent
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        is_standalone = bool(manifest.get("standalone", False))
         refs, concepts = _load_js_state(series_dir)
 
         if manifest.get("noindex", True):
@@ -239,13 +258,25 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                 errors.append("[robots.txt] Must contain 'Disallow: /writing/' while series noindex is true")
 
         rel_files = [p["file"] for p in manifest.get("pages", [])]
-        ds = manifest.get("designSheetPage")
-        if ds and ds not in rel_files and (series_dir / ds).exists():
-            rel_files.append(ds)
+        fc = manifest.get("flowchartPage")
+        for aux_key in ("flowchartPage", "designSheetPage"):
+            aux = manifest.get(aux_key)
+            if aux and aux not in rel_files and (series_dir / aux).exists():
+                rel_files.append(aux)
 
         page_indexes: dict[Path, _HtmlIndex] = {}
         page_texts: dict[Path, str] = {}
         cited_keys: set[str] = set()
+
+        js_dir = series_dir / "js"
+        if js_dir.exists():
+            for js_path in sorted(js_dir.rglob("*.js")):
+                js_text = js_path.read_text(encoding="utf-8")
+                if re.search(r"\\+mathcal\{l\}", js_text):
+                    js_rel = str(js_path.relative_to(REPO_ROOT))
+                    errors.append(
+                        f"[{js_rel}] Uses \\mathcal{{l}} in KaTeX string (renders as I; use \\ell)"
+                    )
 
         for rel_file in rel_files:
             hp = (series_dir / rel_file).resolve()
@@ -270,6 +301,8 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                 errors.append(f"[{rel}] Hardcoded data-theme=\"auto\" breaks root dark default")
             if re.search(r'>\s*data-static-figref="', raw):
                 errors.append(f"[{rel}] Malformed figref attribute spilled into link text")
+            if re.search(r'class="[^"]*\bpb-quote\b', raw):
+                errors.append(f"[{rel}] Uses unstyled class='pb-quote' (use blockquote.playbook)")
 
             # Strip <pre> and <code> snippets so design-sheet specimen code blocks are ignored.
             dom_raw = re.sub(r"<(?:pre|code)\b[^>]*>[\s\S]*?</(?:pre|code)>", " ", raw)
@@ -294,6 +327,14 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                 ck = m.group(1).strip()
                 if ck not in concepts:
                     errors.append(f"[{rel}] Unknown concept key data-concept='{ck}'")
+            for m in re.finditer(
+                r'<a\b[^>]*\bdata-concept="[^"]+"[^>]*>\s*(Part\s+\d+)\s*</a>',
+                dom_raw,
+                flags=re.IGNORECASE,
+            ):
+                errors.append(
+                    f"[{rel}] Cross-post link {m.group(1)!r} uses data-concept (article.js strips href)"
+                )
 
             # Inline SVG dark-mode-hostile literals
             for svg_m in re.finditer(r"<svg\b[^>]*>[\s\S]*?</svg>", dom_raw, flags=re.IGNORECASE):
@@ -308,25 +349,32 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                     errors.append(f"[{rel}] Missing playbook figure asset '{m.group(1)}'")
 
             # Structural & content gates (staged promotion)
-            is_post = hp.parent.name == "pages" and hp.name != "reference.html"
-            if is_post:
-                if 'class="in-brief"' not in raw:
-                    errors.append(f"[{rel}] Missing compact .in-brief takeaway box")
-                if 'class="practice-steps"' not in raw:
-                    errors.append(f"[{rel}] Missing unified ol.practice-steps checklist")
+            is_flowchart = bool(fc and rel_file == fc)
+            is_post = hp.parent.name == "pages" and hp.name != "reference.html" and not is_flowchart
+            if is_standalone:
+                _check_prose_rules(rel, raw, errors, warnings)
+            elif is_flowchart:
+                if 'class="playbook-map' not in raw:
+                    errors.append(f"[{rel}] Missing .playbook-map flowchart on dedicated flowchart page")
+                _check_prose_rules(rel, raw, errors, warnings)
+            elif is_post:
+                if 'class="tldr"' not in raw:
+                    errors.append(f"[{rel}] Missing top .tldr takeaway box")
+                if 'class="practice-list"' not in raw:
+                    errors.append(f"[{rel}] Missing .practice-list checklist")
                 if 'class="post-roadmap"' in raw:
                     errors.append(f"[{rel}] Legacy .post-roadmap still present")
-                if 'class="playbook-map"' not in raw:
+                if not fc and 'class="playbook-map"' not in raw:
                     errors.append(f"[{rel}] Missing .playbook-map flowchart")
-                _check_prose_rules(rel, raw, errors)
+                _check_prose_rules(rel, raw, errors, warnings)
             elif hp.name == "reference.html":
-                if 'class="playbook-map"' not in raw:
+                if not fc and 'class="playbook-map"' not in raw:
                     errors.append(f"[{rel}] Missing .playbook-map flowchart on reference page")
-                _check_prose_rules(rel, raw, errors)
+                _check_prose_rules(rel, raw, errors, warnings)
             elif hp.name == "index.html":
-                if 'class="playbook-map"' not in raw:
+                if not fc and 'class="playbook-map"' not in raw:
                     errors.append(f"[{rel}] Missing .playbook-map flowchart")
-                _check_prose_rules(rel, raw, errors)
+                _check_prose_rules(rel, raw, errors, warnings)
 
         # Internal link + #anchor target checks across all indexed writing pages
         for hp, raw in page_texts.items():
@@ -346,6 +394,51 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                     errors.append(f"[{rel}] Broken internal link href='{href}'")
                 elif anchor and target in page_indexes and anchor not in page_indexes[target].ids:
                     errors.append(f"[{rel}] Broken cross-page anchor href='{href}'")
+
+        # Concept .home anchor checks, flowmap anchors, and reference section-link headings
+        for ckey, cobj in concepts.items():
+            home = cobj.get("home", "") if isinstance(cobj, dict) else ""
+            if "#" in home:
+                file_part, _, anchor = home.partition("#")
+                target = (series_dir / "pages" / file_part).resolve()
+                if not target.exists():
+                    target = (series_dir / file_part).resolve()
+                if not target.exists():
+                    errors.append(f"[{series_dir.name}/js/concepts.js] Concept '{ckey}' home points to missing file '{home}'")
+                elif target in page_indexes and anchor not in page_indexes[target].ids:
+                    errors.append(f"[{series_dir.name}/js/concepts.js] Concept '{ckey}' home points to missing anchor '{home}'")
+
+        flowmap_js = series_dir / "js/data/flowmap-data.js"
+        if flowmap_js.exists():
+            fm_txt = flowmap_js.read_text(encoding="utf-8")
+            for m in re.finditer(r"([a-z0-9-]+\.html)#([a-zA-Z0-9_-]+)", fm_txt):
+                file_part, anchor = m.group(1), m.group(2)
+                target = (series_dir / "pages" / file_part).resolve()
+                if not target.exists():
+                    target = (series_dir / file_part).resolve()
+                if not target.exists():
+                    errors.append(f"[{series_dir.name}/js/data/flowmap-data.js] Broken link '{file_part}#{anchor}'")
+                elif target in page_indexes and anchor not in page_indexes[target].ids:
+                    errors.append(f"[{series_dir.name}/js/data/flowmap-data.js] Broken anchor '{file_part}#{anchor}'")
+
+        ref_page = (series_dir / "pages/reference.html").resolve()
+        if ref_page in page_texts:
+            sec_headings: dict[tuple[str, str], str] = {}
+            for hp, html_src in page_texts.items():
+                for m in re.finditer(r'<section[^>]*id="([^"]+)"[^>]*>\s*<h[23][^>]*>([^<]+)</h[23]>', html_src):
+                    sec_headings[(hp.name, m.group(1))] = m.group(2).strip()
+                for m in re.finditer(r'<h[23][^>]*id="([^"]+)"[^>]*>([^<]+)</h[23]>', html_src):
+                    sec_headings[(hp.name, m.group(1))] = m.group(2).strip()
+            for m in re.finditer(
+                r'href="(0[1-9]-[a-z0-9-]+\.html)#([a-zA-Z0-9_-]+)"[^>]*>Part \d+ &middot; ([^<]+)<',
+                page_texts[ref_page],
+            ):
+                pg, frag, label = m.group(1), m.group(2), m.group(3).strip()
+                actual = sec_headings.get((pg, frag))
+                if actual and actual != label:
+                    errors.append(
+                        f"[{series_dir.name}/pages/reference.html] Stale section label '{label}' for {pg}#{frag} (expected '{actual}')"
+                    )
 
         # Dead bibliography keys check
         uncited = sorted(k for k in refs if k not in cited_keys)

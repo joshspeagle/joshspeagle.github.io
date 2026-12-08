@@ -233,7 +233,7 @@
   function finite(v) { return typeof v === 'number' && isFinite(v); }
   /* The CSS zoom in effect on a node (1 where the browser has no currentCSSZoom). Client rectangles
      include it, and the lengths a script writes to a style or an attribute are zoomed again, so a
-     length taken from rectangles is divided by it (accessibility finding Z7). Browser zoom does not
+     length taken from rectangles is divided by it. Browser zoom does not
      enter it. */
   function zoomOf(node) {
     var z = node && node.currentCSSZoom;
@@ -3303,7 +3303,7 @@
   }
   /* The drawn width of a key entry's text: the longest line's getComputedTextLength(), read after
      the text is in the document, so that it includes the letter and word spacing in effect when
-     the key is drawn (the text-spacing overrides of WCAG 1.4.12, accessibility finding Z8). The
+     the key is drawn (including under WCAG 1.4.12 text-spacing overrides). The
      canvas measurement stands where the text is not rendered (a hidden figure, Node). */
   function drawnTextWidth(node, fallback) {
     var w = 0;
