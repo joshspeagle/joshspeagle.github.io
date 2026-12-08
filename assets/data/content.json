@@ -3968,19 +3968,20 @@
           "id": "dl-tuning-playbook",
           "title": "Notes on the Deep Learning Tuning Playbook",
           "kind": "Interactive series",
-          "date": "November 2026",
+          "date": "Published November 22, 2026 · Updated December 8, 2026",
           "year": 2026,
           "landingUrl": "writing/dl-tuning-playbook/index.html",
           "startUrl": "writing/dl-tuning-playbook/pages/01-the-tuning-loop.html",
+          "flowchartUrl": "writing/dl-tuning-playbook/pages/flowchart.html",
           "referenceUrl": "writing/dl-tuning-playbook/pages/reference.html",
           "sourceUrl": "https://github.com/google-research/tuning_playbook",
-          "ctaLabel": "Start with Part 1",
-          "overviewLabel": "Introduction & overview",
+          "ctaLabel": "Overview",
+          "startLabel": "Start with Part 1",
+          "flowchartLabel": "Interactive flowchart",
           "referenceLabel": "Rules, glossary & references",
           "sourceLabel": "The original Playbook on GitHub ↗",
           "summary": [
-            "Google Research's <em>Deep Learning Tuning Playbook</em> (Godbole, Dahl, Gilmer, Shallue and Nado, 2023) collects years of practical experience training neural networks into short, concrete rules, such as re-tuning the learning rate whenever the batch size changes and scoring a run by its best checkpoint rather than its last. Each rule fits in a sentence, but the reasons behind it usually do not.",
-            "In this series I work through those reasons. Each part takes a group of the Playbook's recommendations, writes down a simple model of the mechanism behind them, and uses small interactive simulations to show when and why the advice holds."
+            "Interactive notes working through Google Research's <a href=\"https://github.com/google-research/tuning_playbook\" target=\"_blank\" rel=\"noopener noreferrer\"><em>Deep Learning Tuning Playbook</em></a> (Godbole et al., 2023), mapping its tuning rules onto a visual process flowchart and small simulations so you can see why each recommendation holds."
           ],
           "acts": [
             {
@@ -3998,26 +3999,26 @@
                   "num": 2,
                   "title": "Starting a new project",
                   "url": "writing/dl-tuning-playbook/pages/02-starting-a-project.html",
-                  "summary": "Why to begin with a proven architecture, a popular optimizer and a deliberately simple first configuration."
+                  "summary": "Why you should start with a proven architecture, a popular optimizer, and a deliberately simple first configuration."
                 },
                 {
                   "num": 3,
                   "title": "Choosing the batch size",
                   "url": "writing/dl-tuning-playbook/pages/03-batch-size.html",
-                  "summary": "The batch size sets training speed and cost, and the hardware and gradient noise set which sizes are worth using."
+                  "summary": "How batch size controls training speed and cost, and how hardware limits and gradient noise bound the useful range."
                 }
               ]
             },
             {
               "num": "Act II",
-              "title": "Running, reading and deciding",
+              "title": "Running, reading, and deciding",
               "description": "How to place the trials in a round of experiments, check what comes back, and decide what to keep.",
               "parts": [
                 {
                   "num": 4,
                   "title": "Where to put your trials, and how many to run",
                   "url": "writing/dl-tuning-playbook/pages/04-searching-the-space.html",
-                  "summary": "Grid, random and quasi-random search, when Bayesian optimization fits, and how many trials a study needs."
+                  "summary": "Grid, random, and quasi-random search, when Bayesian optimization fits, and how many trials a study needs."
                 },
                 {
                   "num": 5,
@@ -4035,7 +4036,7 @@
             },
             {
               "num": "Act III",
-              "title": "Dynamics, stability and engineering",
+              "title": "Dynamics, stability, and engineering",
               "description": "How long to train, how to keep training stable, and the pipeline every round depends on.",
               "parts": [
                 {
@@ -4048,20 +4049,29 @@
                   "num": 8,
                   "title": "Finding and fixing training instabilities",
                   "url": "writing/dl-tuning-playbook/pages/08-training-instabilities.html",
-                  "summary": "Recognizing an unstable run, and how learning-rate warmup and gradient clipping let a larger learning rate train."
+                  "summary": "Recognizing an unstable run, and how learning-rate warmup and gradient clipping let you train stably at a larger learning rate."
                 },
                 {
                   "num": 9,
-                  "title": "Input pipelines, evaluation, checkpoints and multi-host training",
+                  "title": "Input pipelines, evaluation, checkpoints, and multi-host training",
                   "url": "writing/dl-tuning-playbook/pages/09-pipeline-practice.html",
-                  "summary": "Input bottlenecks, periodic evaluation, checkpoints, experiment tracking, batch normalization and multi-host setups."
+                  "summary": "The engineering plumbing underneath every round: clearing input bottlenecks, evaluating and checkpointing reliably, tracking experiments, and handling batch normalization across hosts."
                 }
               ]
             }
           ]
         }
       ],
-      "essays": []
+      "essays": [
+        {
+          "title": "Thinking out loud",
+          "date": "Published November 21, 2026 · Updated December 7, 2026",
+          "dateSort": "2026-11-21",
+          "url": "writing/thinking-out-loud/index.html",
+          "summary": "Why I keep these notes, the visual and technical blogs I aim for, and how I talk through drafts with Claude and Gemini."
+        }
+      ],
+      "contactNote": "There is no comments section on these posts. If you have questions, spot a mistake, or want to follow up on anything here, send me an email at <a href=\"mailto:j.speagle@utoronto.ca\">j.speagle@utoronto.ca</a>."
     }
   },
   "pages": {
@@ -4157,10 +4167,10 @@
       }
     },
     "writing": {
-      "kicker": "Essays & Series",
+      "kicker": "Notes, Essays & Series",
       "title": "Writing",
-      "tagline": "Longer explanatory writing on statistics and machine learning, for ideas that need more room than a paper or a talk allows.",
-      "description": "Explanatory essays and multi-part series on statistics and machine learning by Joshua S. Speagle."
+      "tagline": "Notes, essays, and interactive series on statistics, machine learning, and the craft of building models.",
+      "description": "Informal notes, explanatory essays, and multi-part interactive series on statistics and machine learning by Joshua S. Speagle."
     }
   }
 }

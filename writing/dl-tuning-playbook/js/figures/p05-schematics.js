@@ -1,13 +1,10 @@
 /*
- * p05-schematics.js: static figures and small page behaviours for page 5 (05-reading-the-results).
+ * p05-schematics.js: static stepping-stone schematic for page 5 (05-reading-the-results).
  *
- *  1. #fig-iso-steps: the stepping stone to isolation plots. A synthetic study in the layout of the
- *     Playbook's Figure 2 (five weight-decay values, each tried with 20 learning rates). Panel (a)
- *     shows every run, panel (b) keeps the best run at each weight decay. The numbers are synthetic
- *     and say so in the caption.
- *  2. A second Playbook image in a figure's "The Playbook's figure" pane: site.js builds the pane from
- *     data-playbook-img; a figure that also carries data-playbook-img2 gets that image appended here,
- *     side by side with the first (the Playbook's Figure 1 has two plots).
+ *  #fig-iso-steps: the stepping stone to isolation plots. A synthetic study in the layout of the
+ *  Playbook's Figure 2 (five weight-decay values, each tried with 20 learning rates). Panel (a)
+ *  shows every run, panel (b) keeps the best run at each weight decay. The numbers are synthetic
+ *  and say so in the caption.
  *
  * Colors come from CSS classes in css/pages/05-reading-the-results.css, which use the semantic
  * tokens (--model, --third, --accent, --ink-3), so both themes work.

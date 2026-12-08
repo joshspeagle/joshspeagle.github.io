@@ -505,28 +505,6 @@
       ', and its best validation error, ' + fmt.err(d.y) + ', came at step ' + fmt.int(d.step) + ' of ' + fmt.int(STEPS) + '.';
   }
 
-  function table(state) {
-    var S = study(state.seed);
-    return {
-      columns: [
-        { key: 'n', label: 'Trial', format: fmt.int },
-        { key: 'lr', label: 'Learning rate', format: fmt.exp },
-        { key: 'wd', label: 'Weight decay', format: fmt.exp },
-        { key: 'y', label: 'Best validation error', format: fmt.err },
-        { key: 'step', label: 'Step of the selected checkpoint', format: fmt.int },
-        { key: 'last', label: 'Validation error at the last checkpoint', format: fmt.err },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: S.trials.map(function (t) {
-        var notes = [];
-        if (t.k === S.best) notes.push('best trial, ringed');
-        if (t.k === state.shown) notes.push('curve in (c)');
-        return { n: t.n, lr: pow10(t.u), wd: pow10(t.v), y: t.y, step: selectedOf(t).step, last: lastOf(t).value, note: notes.join('; ') };
-      }),
-      caption: 'The ' + N + ' trials of the study at seed ' + state.seed + ', each with its best validation error and the step of its selected checkpoint out of ' + fmt.int(STEPS)
-    };
-  }
-
   function quantities(state) {
     var S = study(state.seed), b = S.trials[S.best], d = describe(state), U = CAL.uRange;
     var q = {
@@ -563,7 +541,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
     fig.on('settle', function () { pointed = null; });

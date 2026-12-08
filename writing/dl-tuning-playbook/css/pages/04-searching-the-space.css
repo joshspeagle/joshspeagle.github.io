@@ -1,5 +1,5 @@
 /* 04-searching-the-space.css: page-specific styles for Part 4 (schematics, reason cards,
-   bootstrap procedure, In practice steps). Colours come from the site tokens, so both themes work. */
+   bootstrap procedure). Colours come from the site tokens, so both themes work. */
 
 /* ---------- shared method colours (match #fig-coverage: grid ochre, random indigo, quasi blue) */
 .p04-c-grid { color: var(--third); }
@@ -103,7 +103,7 @@ ol.p04-flow > li {
 }
 ol.p04-flow > li::before {
   content: counter(p04flow); position: absolute; top: 8px; left: 10px; width: 22px; height: 22px;
-  border-radius: 50%; background: var(--model); color: #fff; font: 700 0.78rem/22px var(--font); text-align: center;
+  border-radius: 50%; background: var(--model); color: var(--surface); font: 700 0.78rem/22px var(--font); text-align: center;
 }
 ol.p04-flow > li:not(:last-child)::after {
   content: ""; position: absolute; right: -9px; top: 50%; width: 8px; height: 8px;
@@ -130,12 +130,6 @@ ol.p04-flow .p04-flow-text { font-size: 0.88rem; color: var(--ink-2); line-heigh
   ol.p04-flow svg { width: 140px; height: 90px; grid-row: 1 / span 2; }
   ol.p04-flow .p04-flow-title { min-height: 0; padding-left: 0; }
 }
-
-.p04-src {
-  display: inline-block; margin-left: 4px; font-size: 0.74rem; font-weight: 650; border-radius: 999px; padding: 1px 9px;
-  border: 1px solid var(--grid); color: var(--ink-2); background: var(--surface-2); vertical-align: 1px;
-}
-.p04-src.is-ours { border-style: dashed; }
 
 /* ---------- Compact docks for the two interactive figures (desktop) ----------
    The shared dock stacks its controls and the run strip as two rows. On this page each figure

@@ -2,33 +2,32 @@
 Writing page generator (writing.html). generate_content(data) -> inner HTML for #writing-content.
 
 Renders `sections.writing` from content.json as an editorial index:
-  1. One panel per multi-part series, with its summary, entry links, and a book-style
-     table of contents grouped by act (part number, title, and one-line summary).
-  2. A plain chronological list of standalone essays, when `essays` has entries.
+  1. A chronological list of standalone notes and essays, when `essays` has entries.
+  2. One compact panel per multi-part series, with its short summary, entry links,
+     and act-grouped clickable part titles.
 
-The act and part titles mirror the series' own landing page under writing/<series-slug>/,
-so the two stay in step when a part is renamed.
+Detailed introductions and part-by-part summaries live on each series' own landing page
+under writing/<series-slug>/ so writing.html stays scannable.
 """
 
 from pages_shared import clean_text, esc_text, url_attr
 
 
 def _render_part(part):
-    """Render one table-of-contents row for a series part."""
+    """Render one compact table-of-contents row for a series part."""
     return (
         f'<li class="wr-part">'
         f'<a class="wr-part-link" href="{url_attr(part.get("url", "#"))}">'
         f'<span class="wr-part-num" aria-hidden="true">{int(part.get("num", 0)):02d}</span>'
         f'<span class="wr-part-body">'
         f'<span class="wr-part-title">{esc_text(part.get("title", ""))}</span>'
-        f'<span class="wr-part-summary">{esc_text(part.get("summary", ""))}</span>'
         f'</span>'
         f'</a></li>'
     )
 
 
 def _render_series(series):
-    """Render a series panel: heading, summary, entry links, and the act-grouped contents."""
+    """Render a series panel: heading, short summary, entry links, and act-grouped part titles."""
     sid = series.get("id", "series")
     title = esc_text(series.get("title", ""))
     landing = url_attr(series.get("landingUrl", "#"))
@@ -41,14 +40,17 @@ def _render_series(series):
 
     summary = "".join(f"<p>{clean_text(p)}</p>" for p in series.get("summary", []))
 
-    cta_label = series.get("ctaLabel") or "Start with Part 1"
-    overview_label = series.get("overviewLabel") or "Introduction & overview"
+    cta_label = series.get("ctaLabel") or "Overview"
+    start_label = series.get("startLabel") or "Start with Part 1"
+    flowchart_label = series.get("flowchartLabel") or "Interactive flowchart"
     ref_label = series.get("referenceLabel") or "Rules, glossary & references"
     source_label = series.get("sourceLabel") or "The original Playbook on GitHub ↗"
 
-    links = [f'<a class="btn" href="{start}">{esc_text(cta_label)}</a>',
-             f'<a class="btn-ghost" href="{landing}">{esc_text(overview_label)}</a>']
+    links = [f'<a class="btn" href="{landing}">{esc_text(cta_label)}</a>',
+             f'<a class="btn-ghost" href="{start}">{esc_text(start_label)}</a>']
     minor = []
+    if series.get("flowchartUrl"):
+        minor.append(f'<a href="{url_attr(series["flowchartUrl"])}">{esc_text(flowchart_label)}</a>')
     if series.get("referenceUrl"):
         minor.append(f'<a href="{url_attr(series["referenceUrl"])}">{esc_text(ref_label)}</a>')
     if series.get("sourceUrl"):
@@ -64,7 +66,6 @@ def _render_series(series):
             f'<div class="wr-act-head">'
             f'<span class="wr-act-num">{esc_text(act.get("num", ""))}</span>'
             f'<h3 class="wr-act-title">{esc_text(act.get("title", ""))}</h3>'
-            f'<p class="wr-act-desc">{esc_text(act.get("description", ""))}</p>'
             f'</div>'
             f'<ol class="wr-parts">{parts}</ol>'
             f'</div>'
@@ -88,7 +89,7 @@ def _render_series(series):
 
 
 def _render_essays(essays):
-    """Render standalone essays as a simple dated list (newest first)."""
+    """Render standalone notes and essays as a simple dated list (newest first)."""
     if not essays:
         return ""
     rows = []
@@ -102,7 +103,7 @@ def _render_essays(essays):
         )
     return (
         '<section class="wr-essays" aria-labelledby="wr-essays-title">'
-        '<div class="sec-head"><h2 class="section-title" id="wr-essays-title">Essays</h2>'
+        '<div class="sec-head"><h2 class="section-title" id="wr-essays-title">Notes &amp; Essays</h2>'
         '<div class="rule" aria-hidden="true"></div></div>'
         f'<ul class="wr-essay-list">{"".join(rows)}</ul>'
         '</section>'
@@ -112,5 +113,19 @@ def _render_essays(essays):
 def generate_content(data):
     """Build the #writing-content inner HTML from content.json."""
     w = data.get("sections", {}).get("writing", {})
-    series_html = "".join(_render_series(s) for s in w.get("series", []))
-    return '<div class="container">' + series_html + _render_essays(w.get("essays", [])) + '</div>'
+    essays_html = _render_essays(w.get("essays", []))
+    series_list = w.get("series", [])
+    series_html = ""
+    if series_list:
+        cards = "".join(_render_series(s) for s in series_list)
+        series_html = (
+            '<section class="wr-series-sec" aria-labelledby="wr-series-section-title">'
+            '<div class="sec-head"><h2 class="section-title" id="wr-series-section-title">Series</h2>'
+            '<div class="rule" aria-hidden="true"></div></div>'
+            f'{cards}'
+            '</section>'
+        )
+    contact_html = ""
+    if w.get("contactNote"):
+        contact_html = f'<p class="wr-contact-note">{clean_text(w["contactNote"])}</p>'
+    return '<div class="container">' + essays_html + series_html + contact_html + '</div>'

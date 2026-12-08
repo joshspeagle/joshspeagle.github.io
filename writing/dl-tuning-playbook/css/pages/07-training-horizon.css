@@ -66,8 +66,15 @@ ol.p07-steps .p07-step-head { display: block; font-weight: 700; color: var(--ink
   .p07-round-arrow svg { transform: rotate(90deg); }
 }
 
-/* ---------- Figure: what transfers from Round 1 (a ladder of four tiers) ---------- */
-.p07-ladder { list-style: none; padding: 0 0 0 30px; margin: 8px 0 10px; position: relative; }
+/* ---------- Inline ranking: what transfers from Round 1 ---------- */
+.p07-transfer-block {
+  margin: 1.25rem auto 1.45rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--grid);
+  border-radius: 6px;
+}
+.p07-ladder { list-style: none; padding: 0 0 0 30px; margin: 6px 0; position: relative; }
 .p07-ladder::before {
   content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 6px; border-radius: 3px;
   background: linear-gradient(to bottom, var(--model), color-mix(in srgb, var(--model) 15%, var(--surface-2)));
@@ -82,6 +89,7 @@ ol.p07-steps .p07-step-head { display: block; font-weight: 700; color: var(--ink
 .p07-tier-why { grid-column: 2; font-size: 0.92rem; color: var(--ink-2); line-height: 1.5; }
 .p07-ladder-ends { padding-left: 30px; font-size: 0.86rem; font-weight: 600; color: var(--ink-2); }
 @media (max-width: 639px) {
+  .p07-transfer-block { padding: 0.8rem 0.9rem; }
   .p07-ladder > li { grid-template-columns: minmax(0, 1fr); }
   .p07-tier { grid-row: auto; }
   .p07-tier-why { grid-column: 1; }

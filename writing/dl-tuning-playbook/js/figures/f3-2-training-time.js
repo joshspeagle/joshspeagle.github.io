@@ -85,7 +85,7 @@
         "window-low": 704.2044698334998,
         "window-high": 5953.135287016139,
         "window-ratio": 8.453702783828795,
-        "excess": 0.027857675426248507
+        "excess": 0.004302017459987484
       },
       "beyond": {
         "critical": 64,
@@ -94,7 +94,7 @@
         "window-low": 346.026853430523,
         "window-high": 618.4622032495905,
         "window-ratio": 1.787324299019378,
-        "excess": 3.487664469651481
+        "excess": 1.4086283695279778
       }
     }
   };
@@ -106,10 +106,7 @@
   function powers(lo, hi) { var out = []; for (var b = lo; b <= hi * (1 + 1e-9); b *= 2) out.push(b); return out; }
   var fmt = {
     int: function (v) { return TP.fmt.byName('int')(v); },
-    times: function (v) { return TP.fmt.byName('times2')(v); },
-    rel: function (v) { return TP.fmt.byName('sig2')(v); },
-    /* the excess over the minimum: whole percent, or one decimal below 1% (the ledger rounds to
-       whole percent, and every ledger setting lies above 1%) */
+    /* the excess over the minimum: whole percent, or one decimal below 1% */
     pct: function (v) { return v < 0.00995 ? TP.fmt.byName('pct1')(v) : TP.fmt.byName('pct0')(v); },
     decade: function (v) {
       var e = Math.round(Math.log(v) / Math.LN10);
@@ -399,38 +396,13 @@
     else pa.update();
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout and quantities ---------- */
 
   function readout(state) {
     var lead = 'With perfect scaling ending at ' + fmt.int(state.critical) + ', training time is shortest near batch size ' +
       fmt.int(Math.exp(state.lmin)) + '. ';
     return lead + (state.excess < 0.005 ? 'Batch size ' + fmt.int(state.batch) + ' is at that minimum.'
       : 'At batch size ' + fmt.int(state.batch) + ' it is ' + fmt.pct(state.excess) + ' above the minimum.');
-  }
-
-  function table(state) {
-    var q = measure(state.critical, state.batch), M = S();
-    return {
-      columns: [
-        { key: 'b', label: 'Batch size', format: fmt.int },
-        { key: 't', label: 'Time per step, relative to batch size 8', format: fmt.rel },
-        { key: 's', label: 'Steps to the result, relative to batch size 8', format: fmt.rel },
-        { key: 'T', label: 'Training time, relative to batch size 8', format: fmt.rel },
-        { key: 'x', label: 'Above the minimum', format: fmt.pct },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: powers(CAL.domains.a.x[0], CAL.domains.a.x[1]).map(function (B) {
-        var v = M.normalized(B, q.bCrit, q.knee), x = v.trainingTime / q.tMin - 1, notes = [];
-        if (x <= M.WINDOW) notes.push('within 5% of the minimum');
-        if (B === q.knee) notes.push('the accelerator saturates');
-        if (B === q.critical) notes.push('the critical batch size');
-        if (B === q.batch) notes.push('the reader\'s batch size');
-        return { b: B, t: v.timePerStep, s: v.steps, T: v.trainingTime, x: x, note: notes.join('; ') };
-      }),
-      caption: 'The three curves at each plotted batch size, with a critical batch size of ' + fmt.int(q.critical) +
-        '. Training time is lowest at batch size ' + fmt.int(q.min) + ', ' + fmt.rel(q.tMin) + ' of its value at batch size 8, and stays within 5% of that from ' +
-        fmt.int(q.lo) + ' to ' + fmt.int(q.hi) + ', a factor of ' + fmt.times(q.ratio) + ' in batch size'
-    };
   }
 
   function quantities(state) {
@@ -468,7 +440,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

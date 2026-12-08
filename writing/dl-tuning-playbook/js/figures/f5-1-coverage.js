@@ -446,34 +446,6 @@ var CAL = {
         }
       },
       readout: function (state, ctx) { return readoutText(modelOf(state.dims, state.seed), state.trials, !!(ctx && ctx.phone)); },
-      table: function (state) {
-        var m = modelOf(state.dims, state.seed), n = state.trials, st = m.stats[n], rows = [];
-        var g = pointsOf(m, 'grid', n), r = pointsOf(m, 'random', n), q = pointsOf(m, 'quasi', n);
-        for (var i = 0; i < n; i++) {
-          rows.push({
-            trial: i + 1,
-            gridLr: g[i] ? g[i][0] : null, gridWd: g[i] ? g[i][1] : null,
-            randomLr: r[i][0], randomWd: r[i][1], quasiLr: q[i][0], quasiWd: q[i][1]
-          });
-        }
-        var fmtOr = function (v) { return v == null ? 'not placed' : f3(v); };
-        return {
-          columns: [
-            { key: 'trial', label: 'Trial', format: TP.fmt.int },
-            { key: 'gridLr', label: 'Grid, learning rate', format: fmtOr },
-            { key: 'gridWd', label: 'Grid, weight decay', format: fmtOr },
-            { key: 'randomLr', label: 'Random, learning rate', format: f3 },
-            { key: 'randomWd', label: 'Random, weight decay', format: f3 },
-            { key: 'quasiLr', label: 'Quasi-random, learning rate', format: f3 },
-            { key: 'quasiWd', label: 'Quasi-random, weight decay', format: f3 }
-          ],
-          rows: rows,
-          caption: 'The ' + trialsText(n) + ' of each method on the unit axes, with ' + state.dims + ' hyperparameters and seed ' + state.seed +
-            '. The grid places ' + st.placed + ' (k = ' + st.k + ' values per hyperparameter) and cannot use the other ' + st.remainder +
-            '. Distinct learning rates: grid ' + st.grid.distinct + ', random ' + st.random.distinct + ', quasi-random ' + st.quasi.distinct +
-            '. Largest learning-rate gaps: grid ' + sig2(st.grid.gap) + ', random ' + sig2(st.random.gap) + ', quasi-random ' + sig2(st.quasi.gap) + '.'
-        };
-      },
       quantities: function (state) { return quantitiesOf(modelOf(state.dims, state.seed), state.trials); }
     });
     TP.run(fig, {

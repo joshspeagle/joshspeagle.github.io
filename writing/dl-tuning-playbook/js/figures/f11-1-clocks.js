@@ -96,7 +96,6 @@
 
   function by(name) { return TP.fmt.byName(name); }
   function int(v) { return by('int')(v); }
-  function f4(v) { return v.toFixed(4); }
 
   /* ============================== the model ============================== */
 
@@ -379,24 +378,6 @@
       ' of them during the slowdown. Best checkpoint: step ' + int(state.best.step) + ' (validation error ' + state.best.value.toFixed(4) + '), ' + bestWhere + '.';
   }
 
-  function table(state) {
-    return {
-      columns: [
-        { key: 'time', label: 'Wall-clock time (s)', format: int },
-        { key: 'step', label: 'Step', format: int },
-        { key: 'pass', label: 'Pass' },
-        { key: 'value', label: 'Validation error', format: f4 }
-      ],
-      rows: state.evals.map(function (e) {
-        return { key: e.key, time: e.time, step: e.step, value: e.value,
-          pass: e.pass === 0 ? 'first' : e.again ? 'after the restart, step trained again' : 'after the restart' };
-      }),
-      caption: (state.schedule === 'step' ? 'Every evaluation on the step schedule, one every ' + int(state.E) + ' steps. '
-        : 'Every evaluation on the timer, one every ' + int(state.T) + ' s while the job runs. ') +
-        'The job is down from ' + int(state.preemptAt) + ' s to ' + int(state.restart) + ' s and restarts from the checkpoint at step ' + int(state.restore) + '.'
-    };
-  }
-
   function quantities(state) {
     var q = {
       'evals-slowdown': state.inSlow,
@@ -453,7 +434,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

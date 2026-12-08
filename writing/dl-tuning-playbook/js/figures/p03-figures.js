@@ -162,7 +162,7 @@
       var svg = svgEl('svg', { width: W, 'class': 'p03-svg', role: 'img', 'aria-label': 'Memory use and time per step at the chosen batch size' }, plotHost);
       var B = state.B, mem = memoryAt(B), oom = B > limit;
       /* (a) memory: a horizontal stacked bar */
-      var padL = ph ? 8 : 10, barW = W - padL - (ph ? 12 : 24), maxGB = 24;
+      var padL = ph ? 8 : 10, barW = W - padL - (ph ? 12 : 24), maxGB = 28;
       var xm = linScale(0, maxGB, padL, padL + barW);
       var gA = svgEl('g', { transform: 'translate(0,0)' }, svg);
       text(gA, padL, 16, '(a) accelerator memory', { 'class': 'p03-t p03-ptitle' });
@@ -171,7 +171,7 @@
       svgEl('rect', { x: xm(MEM.fixed), y: by, width: Math.max(0, xm(Math.min(mem, maxGB)) - xm(MEM.fixed)), height: bh, 'class': oom ? 'p03-mem-oom' : 'p03-mem-act' }, gA);
       svgEl('line', { x1: xm(MEM.device), x2: xm(MEM.device), y1: by - 6, y2: by + bh + 6, 'class': 'p03-limit' }, gA);
       text(gA, xm(MEM.device) + 5, by - 1, ph ? '16 GB limit' : 'device memory, 16 GB', { 'class': 'p03-t p03-small p03-limit-t' });
-      text(gA, Math.min(xm(Math.min(mem, maxGB)) + 6, W - 70), by + bh / 2 + 5, fmtSig(mem, 2) + ' GB', { 'class': 'p03-t p03-label' });
+      text(gA, Math.min(xm(Math.min(mem, maxGB)) + 6, W - 70), by + bh / 2 + 5, fmtSig(mem, 3) + ' GB', { 'class': 'p03-t p03-label' });
       var ly = by + bh + 18;
       text(gA, xm(0), ly, ph ? 'weights + optimizer' : 'weights, gradients, optimizer state', { 'class': 'p03-t p03-small p03-third-t' });
       var actLabel = oom ? 'activations: out of memory' : 'activations, grow with B';
@@ -218,7 +218,7 @@
         readout.textContent = 'Batch size ' + fmtInt(B) + ' needs ' + fmtSig(mem, 3) + ' GB of the 16 GB on the device, so the run fails with an out-of-memory error.';
       } else {
         var t = tOf(B);
-        readout.textContent = 'Batch size ' + fmtInt(B) + ' uses ' + fmtSig(mem, 2) + ' of 16 GB and takes ' + (t < 1 ? t.toFixed(2) : t.toFixed(1)) + ' s per step, a throughput of ' +
+        readout.textContent = 'Batch size ' + fmtInt(B) + ' uses ' + fmtSig(mem, 3) + ' of 16 GB and takes ' + (t < 1 ? t.toFixed(2) : t.toFixed(1)) + ' s per step, a throughput of ' +
           fmtInt(Math.round(B / t / 10) * 10) + ' examples per second.';
       }
     }

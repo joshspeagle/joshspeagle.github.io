@@ -82,8 +82,15 @@
     var best = xs.reduce(function (a, b) { return err(b) < err(a) ? b : a; });
     xs.forEach(function (x) { s('circle', { cx: X(x), cy: Yc(err(x)), r: 4, class: 'p04-pt ' + cls }, svg); });
     s('circle', { cx: X(best), cy: Yc(err(best)), r: 9, class: 'p04-ring ' + cls }, svg);
-    var bx = X(best), anchor = bx > 230 ? 'end' : 'start', off = anchor === 'end' ? -14 : 14;
-    s('text', { x: bx + off, y: Yc(err(best)) + (method === 'grid' ? -2 : -10), class: 'p04-t-label ' + cls, 'text-anchor': anchor }, svg, 'best tried');
+    var bx = X(best);
+    if (method === 'grid') {
+      var anchor = bx > 230 ? 'end' : 'start', off = anchor === 'end' ? -14 : 14;
+      s('text', { x: bx + off, y: Yc(err(best)) - 2, class: 'p04-t-label ' + cls, 'text-anchor': anchor }, svg, 'best tried');
+    } else {
+      var lx = bx + 6, ly = 50;
+      s('line', { x1: bx, x2: bx, y1: ly + 5, y2: Yc(err(best)) - 11, class: 'p04-drop ' + cls }, svg);
+      s('text', { x: lx, y: ly, class: 'p04-t-label ' + cls, 'text-anchor': 'middle' }, svg, 'best tried');
+    }
     /* axes */
     s('text', { x: (L + R) / 2, y: SB + 22, class: 'p04-t', 'text-anchor': 'middle' }, svg, 'learning rate (matters)');
     s('text', { x: 0, y: 0, class: 'p04-t', 'text-anchor': 'middle', transform: 'translate(' + (L - 14) + ',' + ((ST + SB) / 2) + ') rotate(-90)' }, svg, 'weight decay');

@@ -18,11 +18,9 @@
  * one exported line. PREFERRED is the interval of rates, rounded to 0.1 decade, over which the
  * weight-decay curve stays within BAND of its optimum. The playbook's claim is L1024-L1027.
  *
- * (the lead's ruling on the adoption yardstick): BAND is 0.001, the playbook's retrain
- * variation of about ±0.1% (L1792-L1796) as review notes it, where it was 0.003, three times that.
- * E_NONE moved from 0.2315 to 0.2305, so that the fair comparison ties within the new band (a gap of
- * half the band), and PREFERRED narrowed from [-2.7, -2.3] to [-2.6, -2.4], the interval over which
- * the weight-decay curve stays within the new band. The curvature and both optima's rates are kept.
+ * BAND is 0.001, matching the Playbook's retrain variation of about ±0.1%.
+ * E_NONE is 0.2305 so that the fair comparison ties within the band (a gap of half the band),
+ * and PREFERRED is [-2.6, -2.4], where the weight-decay curve stays within the band.
  */
 (function (global) {
   'use strict';
@@ -33,8 +31,8 @@
   var U_NONE = -1.9;                             // optimum of the curve without weight decay
   var E_NONE = 0.2305;                           // its error
   var CURVATURE = 0.06;                          // both curves' curvature per decade squared
-  var BAND = 0.001;                              // half-width of each curve's noise band: the playbook's ±0.1% as review notes it
-  var PREFERRED = Object.freeze([-2.6, -2.4]);   // the rates the weight-decay study preferred: where E_wd stays within BAND of E_WD (C7)
+  var BAND = 0.001;                              // half-width of each curve's noise band (matching ±0.1% retrain variation)
+  var PREFERRED = Object.freeze([-2.6, -2.4]);   // the rates the weight-decay study preferred: where E_wd stays within BAND of E_WD
   var AXIS = Object.freeze([-4, -1]);            // the learning-rate axis both panels share
 
   function vertex(kind) {

@@ -14,8 +14,7 @@
       deps: [],
       src: "L440-L465",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC1.6"
+      ours: false
     },
     "round": {
       name: "round (of experiments)",
@@ -26,8 +25,7 @@
       deps: ["incremental-strategy"],
       src: "L464, L474-L480",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC4.3"
+      ours: false
     },
     "launch": {
       name: "launch",
@@ -38,8 +36,7 @@
       deps: ["round"],
       src: "L466-L472",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT2-loop"
+      ours: false
     },
     "round-goal": {
       name: "the goal of a round",
@@ -50,8 +47,7 @@
       deps: ["round"],
       src: "L517-L532",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT2-loop"
+      ours: false
     },
     "exploration-exploitation": {
       name: "exploration and exploitation",
@@ -62,8 +58,7 @@
       deps: ["round-goal"],
       src: "L485-L515",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT2-loop"
+      ours: false
     },
     "periodic-evaluation": {
       name: "periodic evaluation",
@@ -74,8 +69,7 @@
       deps: [],
       src: "L1418-L1420, L1439-L1455",
       kind: "concept",
-      ours: false,
-      fluentAt: "F9.1"
+      ours: false
     },
     "retrospective-selection": {
       name: "retrospective optimal checkpoint selection",
@@ -86,8 +80,7 @@
       deps: ["periodic-evaluation"],
       src: "L1508-L1527",
       kind: "concept",
-      ours: false,
-      fluentAt: "F8.2"
+      ours: false
     },
     "trial-result": {
       name: "a trial's result (its best value over training)",
@@ -98,8 +91,7 @@
       deps: ["retrospective-selection"],
       src: "L858-L859, L1683-L1685",
       kind: "concept",
-      ours: false,
-      fluentAt: "F1.2"
+      ours: false
     },
     "buffer": {
       name: "the buffer of best checkpoints",
@@ -132,32 +124,29 @@
       deps: [],
       src: "L458-L460, L702-L704",
       kind: "concept",
-      ours: false,
-      fluentAt: "F4.2"
+      ours: false
     },
     "trial": {
       name: "trial",
       aliases: [],
-      home: "01-the-tuning-loop.html#studies",
+      home: "01-the-tuning-loop.html#incremental",
       gloss: "One of the hyperparameter configurations a study runs for later analysis.",
       phrase: "one hyperparameter configuration run for later analysis",
       deps: ["search-space"],
       src: "L700-L701",
       kind: "concept",
-      ours: false,
-      fluentAt: "F4.2"
+      ours: false
     },
     "study": {
       name: "study",
       aliases: [],
-      home: "01-the-tuning-loop.html#studies",
+      home: "01-the-tuning-loop.html#incremental",
       gloss: "A set of trials sampled from a search space by an automated search algorithm, or specified by hand, to make progress towards a round's goal.",
       phrase: "a set of hyperparameter configurations run for later analysis",
       deps: ["trial", "search-space"],
       src: "L697-L707",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.3"
+      ours: false
     },
     "best-trial": {
       name: "a study's best trial",
@@ -168,8 +157,7 @@
       deps: ["study", "trial-result"],
       src: "L721-L722, L926-L930",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.3"
+      ours: false
     },
     "axis-plot": {
       name: "basic hyperparameter axis plot",
@@ -180,8 +168,7 @@
       deps: ["study", "trial-result"],
       src: "L854-L859",
       kind: "concept",
-      ours: false,
-      fluentAt: "F5.1"
+      ours: false
     },
     "once-decisions": {
       name: "decisions made once per project",
@@ -203,8 +190,7 @@
       deps: [],
       src: "L138-L146",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC1.6"
+      ours: false
     },
     "reuse-architecture": {
       name: "reuse an established architecture",
@@ -215,8 +201,7 @@
       deps: ["model-hyperparameters", "once-decisions"],
       src: "L133-L137, L147-L149",
       kind: "procedure",
-      ours: false,
-      fluentAt: "SC1.6"
+      ours: false
     },
     "optimizer-hyperparameters": {
       name: "optimizer hyperparameters (all of them)",
@@ -227,8 +212,7 @@
       deps: [],
       src: "L164-L176, L181-L183",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC1.6"
+      ours: false
     },
     "optimizer-choice": {
       name: "the most popular optimizer for the problem, possibly a simpler variant at first",
@@ -239,32 +223,29 @@
       deps: ["optimizer-hyperparameters", "once-decisions"],
       src: "L153-L176",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC1.6"
+      ours: false
     },
     "sharpness": {
       name: "sharpness, the top eigenvalue of the loss Hessian",
       aliases: ["sharpness"],
-      home: "02-starting-a-project.html#optimizer",
+      home: "02-starting-a-project.html#update-step",
       gloss: "The largest eigenvalue of the training loss Hessian, measuring curvature along the steepest direction. For plain gradient descent it sets the stability limit 2 divided by the sharpness (author note, after Cohen et al. 2021).",
       phrase: "the largest curvature of the loss, the top eigenvalue of its Hessian",
       deps: [],
       src: "",
       kind: "concept",
-      ours: true,
-      fluentAt: "F9.2"
+      ours: true
     },
     "divergence-bound": {
       name: "stability limit of an update rule",
       aliases: ["stability limit", "divergence bound"],
-      home: "02-starting-a-project.html#optimizer",
-      gloss: "The learning rate above which an SGD-family update rule diverges on a quadratic loss, 2 divided by the sharpness for plain gradient descent. It falls as the loss's curvature rises (the site's addition).",
+      home: "02-starting-a-project.html#update-step",
+      gloss: "The learning rate above which an SGD-family update rule diverges on a quadratic loss, 2 divided by the sharpness for plain gradient descent. It falls as the loss's curvature rises (author note).",
       phrase: "the learning rate above which an update rule diverges, set by the loss's curvature",
       deps: ["optimizer-hyperparameters", "sharpness"],
       src: "",
       kind: "concept",
-      ours: true,
-      fluentAt: "F9.2"
+      ours: true
     },
     "simple-config": {
       name: "simple initial configuration",
@@ -275,8 +256,7 @@
       deps: ["incremental-strategy", "model-hyperparameters"],
       src: "L390-L412",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "provisional-budget": {
       name: "initial number of training steps",
@@ -287,20 +267,18 @@
       deps: ["simple-config"],
       src: "L413-L423",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "retuning": {
       name: "changing the batch size requires re-tuning",
       aliases: ["re-tuning"],
-      home: "03-batch-size.html#controls",
+      home: "03-batch-size.html#retuning",
       gloss: "The best values of most hyperparameters are sensitive to the batch size, so changing it typically requires re-tuning, above all the optimizer and regularization hyperparameters, and possibly the number of training steps.",
       phrase: "re-tuning the optimizer and regularization hyperparameters when the batch size changes",
       deps: ["optimizer-hyperparameters"],
       src: "L358-L373, L276-L279, L2019-L2024",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "batch-for-speed": {
       name: "the batch size governs training speed",
@@ -311,8 +289,7 @@
       deps: ["retuning", "once-decisions"],
       src: "L189-L212, L2014-L2026",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "throughput": {
       name: "training throughput",
@@ -323,8 +300,7 @@
       deps: [],
       src: "L229-L232",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "time-per-step": {
       name: "time per step",
@@ -335,8 +311,7 @@
       deps: ["throughput"],
       src: "L234-L241",
       kind: "concept",
-      ours: false,
-      fluentAt: "F3.2"
+      ours: false
     },
     "doubling-procedure": {
       name: "running increasing powers of two to find the feasible batch sizes",
@@ -347,8 +322,7 @@
       deps: ["throughput", "batch-for-speed"],
       src: "L221-L256",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "bottleneck": {
       name: "a bottleneck such as I/O or synchronization",
@@ -375,19 +349,18 @@
     "perfect-scaling": {
       name: "perfect scaling",
       aliases: [],
-      home: "03-batch-size.html#training-time",
+      home: "03-batch-size.html#scaling",
       gloss: "The regime in which doubling the batch size halves the number of steps to a fixed performance goal, with all relevant hyperparameters re-tuned.",
       phrase: "the regime where doubling the batch size halves the steps needed",
       deps: ["retuning"],
       src: "L276-L285",
       kind: "concept",
-      ours: false,
-      fluentAt: "F3.3"
+      ours: false
     },
     "critical-batch-size": {
       name: "critical batch size",
       aliases: [],
-      home: "03-batch-size.html#training-time",
+      home: "03-batch-size.html#scaling",
       gloss: "The noise-scale batch size B_crit where doubling batch size saves half as many marginal steps, distinct from hardware saturation B_sat and the Playbook's end-of-perfect-scaling threshold.",
       phrase: "the noise-scale batch size beyond which larger batches give diminishing returns in steps",
       deps: ["perfect-scaling"],
@@ -404,8 +377,7 @@
       deps: ["time-per-step", "perfect-scaling", "critical-batch-size", "doubling-procedure"],
       src: "L267-L306",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT1"
+      ours: false
     },
     "epoch-step-budgets": {
       name: "epoch budget and step budget",
@@ -416,8 +388,7 @@
       deps: ["perfect-scaling"],
       src: "L292-L300",
       kind: "judgment",
-      ours: false,
-      fluentAt: "SC-A"
+      ours: false
     },
     "scientific-hp": {
       name: "scientific hyperparameter",
@@ -428,8 +399,7 @@
       deps: ["round-goal"],
       src: "L548-L552",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.3"
+      ours: false
     },
     "nuisance-hp": {
       name: "nuisance hyperparameter",
@@ -440,8 +410,7 @@
       deps: ["scientific-hp", "study"],
       src: "L553-L556, L708-L712",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.3"
+      ours: false
     },
     "fixed-hp": {
       name: "fixed hyperparameter",
@@ -463,8 +432,7 @@
       deps: ["fixed-hp"],
       src: "L561-L565",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT3-design"
+      ours: false
     },
     "role-assignment": {
       name: "assigning the roles for a goal",
@@ -475,8 +443,7 @@
       deps: ["scientific-hp", "nuisance-hp", "fixed-hp", "caveat", "optimizer-hyperparameters", "model-hyperparameters"],
       src: "L566-L667",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT3-design"
+      ours: false
     },
     "conditional-hp": {
       name: "conditional hyperparameter",
@@ -487,8 +454,7 @@
       deps: ["scientific-hp", "optimizer-hyperparameters"],
       src: "L668-L686",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.3"
+      ours: false
     },
     "study-design": {
       name: "one study per scientific value, or a joint study",
@@ -499,8 +465,7 @@
       deps: ["nuisance-hp", "best-trial", "conditional-hp"],
       src: "L690-L749",
       kind: "concept",
-      ours: false,
-      fluentAt: "F4.2"
+      ours: false
     },
     "three-desiderata": {
       name: "the three desiderata of a study's number of trials",
@@ -511,8 +476,7 @@
       deps: ["study-design", "search-space"],
       src: "L753-L798",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT3-design"
+      ours: false
     },
     "adam-rule": {
       name: "Adam's hyperparameters by the number of trials",
@@ -561,14 +525,13 @@
     "quasi-random": {
       name: "quasi-random search",
       aliases: [],
-      home: "04-searching-the-space.html#quasi-random",
+      home: "04-searching-the-space.html#coverage",
       gloss: "Search based on a randomly shifted low-discrepancy sequence, which can be thought of as jittered, shuffled grid search because it explores the space uniformly and spreads its points out more than random search.",
       phrase: "search along a low-discrepancy sequence, which explores the space uniformly but randomly",
       deps: ["random-search"],
       src: "L1667-L1677, L1757-L1763",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.5"
+      ours: false
     },
     "adaptive-search": {
       name: "adaptive black-box optimization, such as Bayesian optimization",
@@ -579,8 +542,7 @@
       deps: ["study", "trial-result"],
       src: "L1667-L1673, L1678-L1680, L1705-L1737",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC4.3"
+      ours: false
     },
     "search-choice": {
       name: "quasi-random search during exploration, Bayesian optimization after it",
@@ -591,8 +553,7 @@
       deps: ["quasi-random", "adaptive-search", "exploration-exploitation"],
       src: "L1663-L1737",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT3-design"
+      ours: false
     },
     "study-variance": {
       name: "study variance (hyperparameter search variance)",
@@ -603,8 +564,7 @@
       deps: ["best-trial", "trial-result"],
       src: "L1076-L1080, L1089-L1093, L1786-L1796",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC4.2"
+      ours: false
     },
     "trial-variance": {
       name: "trial variance (retrain variance)",
@@ -615,8 +575,7 @@
       deps: ["trial-result"],
       src: "L1069-L1075, L1792-L1796",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC4.2"
+      ours: false
     },
     "checklist": {
       name: "the questions to ask before analyzing a study",
@@ -627,8 +586,7 @@
       deps: ["study", "round-goal"],
       src: "L816-L842",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "infeasible-trial": {
       name: "infeasible trial",
@@ -639,8 +597,7 @@
       deps: ["trial"],
       src: "L825-L832, L873-L874, L1134-L1136, L1886",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC3.8"
+      ours: false
     },
     "boundary-check": {
       name: "checking the search-space boundaries",
@@ -651,8 +608,7 @@
       deps: ["axis-plot", "best-trial"],
       src: "L819-L822, L844-L879",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "density-check": {
       name: "judging sampling density and the infeasible fraction",
@@ -663,8 +619,7 @@
       deps: ["axis-plot", "infeasible-trial"],
       src: "L823-L832, L883-L897",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "training-curves": {
       name: "training curves and the questions asked of them",
@@ -675,8 +630,7 @@
       deps: ["best-trial", "scientific-hp", "nuisance-hp"],
       src: "L901-L992",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "isolation-plot": {
       name: "isolation plot",
@@ -687,20 +641,18 @@
       deps: ["axis-plot", "best-trial", "nuisance-hp", "quasi-random"],
       src: "L996-L1032",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "fair-baseline": {
       name: "a baseline tuned equally well",
       aliases: [],
-      home: "05-reading-the-results.html#isolation",
+      home: "05-reading-the-results.html#baseline",
       gloss: "A baseline whose learning rate is tuned as well as the candidate's, which a fair comparison with the best point of an isolation plot requires.",
       phrase: "a baseline whose learning rate is tuned as well as the candidate's",
       deps: ["isolation-plot", "nuisance-hp"],
       src: "L1019-L1027",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT3-reading"
+      ours: false
     },
     "bucket": {
       name: "bucket (of an isolation plot)",
@@ -722,8 +674,7 @@
       deps: [],
       src: "L1081-L1083",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT4"
+      ours: false
     },
     "variance-sources": {
       name: "the sources of variation in results",
@@ -734,20 +685,18 @@
       deps: ["trial-variance", "study-variance", "data-variance"],
       src: "L1057-L1093",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT4"
+      ours: false
     },
     "adoption": {
       name: "adopting a change",
       aliases: [],
-      home: "06-adopting-a-change.html#variance",
+      home: "06-adopting-a-change.html#adopt",
       gloss: "A change that gets a better result than the baseline, taking into account the retrain variance of both as best we can, which should probably be adopted if its improvement outweighs its complexity.",
       phrase: "probably adopting a change beating the baseline, allowing for both variances, if gains outweigh complexity",
       deps: ["variance-sources", "launch"],
       src: "L1101-L1109",
       kind: "judgment",
-      ours: false,
-      fluentAt: "TP4.2"
+      ours: false
     },
     "rerun": {
       name: "rerunning the best trial",
@@ -758,8 +707,7 @@
       deps: ["variance-sources", "best-trial", "adoption"],
       src: "L1094-L1100",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT4"
+      ours: false
     },
     "final-study": {
       name: "the final study after exploration",
@@ -770,8 +718,7 @@
       deps: ["exploration-exploitation", "adaptive-search", "search-choice", "boundary-check", "density-check", "infeasible-trial", "launch"],
       src: "L1111-L1147",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT4"
+      ours: false
     },
     "compute-bound": {
       name: "compute-bound and not compute-bound",
@@ -782,8 +729,7 @@
       deps: [],
       src: "L1151-L1176",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "regime-classification": {
       name: "classifying the workload from its curves",
@@ -794,8 +740,7 @@
       deps: ["compute-bound", "training-curves"],
       src: "L977-L988, L1151-L1169",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "max-train-steps": {
       name: "max_train_steps",
@@ -806,8 +751,7 @@
       deps: ["study", "provisional-budget"],
       src: "L1194-L1197, L1203-L1204, L1218-L1226",
       kind: "concept",
-      ours: false,
-      fluentAt: "F8.2"
+      ours: false
     },
     "sweep": {
       name: "learning-rate sweep",
@@ -818,8 +762,7 @@
       deps: ["study"],
       src: "L1240, L1827",
       kind: "concept",
-      ours: false,
-      fluentAt: "F9.1"
+      ours: false
     },
     "sweep-to-fit": {
       name: "an initial max_train_steps from a learning-rate sweep",
@@ -830,8 +773,7 @@
       deps: ["sweep", "max-train-steps", "boundary-check", "compute-bound"],
       src: "L1205-L1251",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "best-step-fraction": {
       name: "where the best checkpoint falls in the run",
@@ -842,8 +784,7 @@
       deps: ["retrospective-selection", "max-train-steps", "compute-bound"],
       src: "L1191-L1202",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "gradient-noise": {
       name: "revisiting max_train_steps when the gradient noise changes",
@@ -854,20 +795,18 @@
       deps: ["max-train-steps"],
       src: "L1177-L1184, L1203-L1204, L1218-L1226",
       kind: "concept",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "rounds-increasing": {
       name: "tuning in rounds of increasing length",
       aliases: ["Round 1", "Round 2", "stage"],
       home: "07-training-horizon.html#rounds",
-      gloss: "Tuning a compute-bound workload in multiple rounds with increasing per-trial training step limits, which the site calls stages where the playbook's two senses of round meet in one sentence.",
+      gloss: "Tuning a compute-bound workload in multiple stages with increasing per-trial training step limits.",
       phrase: "tuning in stages of increasing per-trial training length",
       deps: ["compute-bound", "max-train-steps", "round"],
       src: "L1255-L1336",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC5.5"
+      ours: false
     },
     "schedule-family": {
       name: "learning-rate decay schedule and its family",
@@ -878,8 +817,7 @@
       deps: ["round", "nuisance-hp", "max-train-steps"],
       src: "L404-L405, L621-L624, L1170-L1176, L1589-L1643",
       kind: "procedure",
-      ours: false,
-      fluentAt: "SC5.5"
+      ours: false
     },
     "decay-schedule": {
       name: "learning-rate decay schedule",
@@ -912,8 +850,7 @@
       deps: ["rounds-increasing", "schedule-family"],
       src: "L1285-L1288, L1339-L1352",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT5"
+      ours: false
     },
     "instability": {
       name: "training instability",
@@ -924,8 +861,7 @@
       deps: [],
       src: "L1800-L1824",
       kind: "concept",
-      ours: false,
-      fluentAt: "F9.1"
+      ours: false
     },
     "instability-types": {
       name: "the two types of instability",
@@ -936,8 +872,7 @@
       deps: ["instability"],
       src: "L1822-L1824",
       kind: "concept",
-      ours: false,
-      fluentAt: "F9.1"
+      ours: false
     },
     "gradient-norm": {
       name: "gradient norm",
@@ -948,8 +883,7 @@
       deps: [],
       src: "L1832-L1834, L1967-L1971",
       kind: "concept",
-      ours: false,
-      fluentAt: "SC6.5"
+      ours: false
     },
     "feasible-region": {
       name: "the edge of the feasible learning rates",
@@ -971,8 +905,7 @@
       deps: ["feasible-region", "sweep", "periodic-evaluation", "instability-types"],
       src: "L1825-L1848, L1894-L1901",
       kind: "procedure",
-      ours: false,
-      fluentAt: "SC6.5"
+      ours: false
     },
     "unstable-base-lr": {
       name: "unstable_base_learning_rate",
@@ -983,8 +916,7 @@
       deps: ["instability-diagnosis"],
       src: "L1911-L1920",
       kind: "concept",
-      ours: false,
-      fluentAt: "F9.2"
+      ours: false
     },
     "fix-order": {
       name: "the potential fixes for instability",
@@ -995,8 +927,7 @@
       deps: ["instability-types"],
       src: "L1850-L1869",
       kind: "judgment",
-      ours: false,
-      fluentAt: "PT6"
+      ours: false
     },
     "warmup": {
       name: "learning-rate warmup",
@@ -1007,36 +938,23 @@
       deps: ["unstable-base-lr", "fix-order", "max-train-steps", "retrospective-selection"],
       src: "L1871-L1946",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT6"
-    },
-    "workload-b": {
-      name: "synthetic warmup landscape (setting B)",
-      aliases: ["workload B"],
-      home: "08-training-instabilities.html#warmup",
-      gloss: "The synthetic relaxation dynamics used in the warmup toy figures and worked example, in which the steepest curvature relaxes smoothly toward its baseline rate (author note).",
-      phrase: "the relaxation setting used in the warmup figures and worked example",
-      deps: ["sharpness"],
-      src: "",
-      kind: "concept",
-      ours: true
+      ours: false
     },
     "stability-limit": {
       name: "the stability limit set by curvature",
       aliases: ["stability limit"],
-      home: "08-training-instabilities.html#warmup",
+      home: "08-training-instabilities.html#mechanism",
       gloss: "The largest stable step size along the training trajectory: 2 divided by the Hessian sharpness for gradient descent (Cohen et al. 2021), and the preconditioned stability threshold of Adaptive Edge of Stability for Adam-family optimizers (Cohen et al. 2022). Warmup works when early curvature relaxes as the step size ramps up (author note).",
       phrase: "the largest stable learning rate at each step, set by local curvature and preconditioning",
       deps: ["divergence-bound", "sharpness", "warmup"],
       src: "",
       kind: "concept",
-      ours: true,
-      fluentAt: "SC-A"
+      ours: true
     },
     "qk-layernorm": {
       name: "QK-LayerNorm (QK-Norm)",
       aliases: ["QK-Norm", "QK-LayerNorm"],
-      home: "08-training-instabilities.html#clipping",
+      home: "08-training-instabilities.html#modern-stabilizers",
       gloss: "Normalizing queries and keys right before the dot-product attention softmax, curbing unbounded attention logit growth at high learning rates and large widths.",
       phrase: "normalizing attention queries and keys before dot-product logits",
       deps: ["instability"],
@@ -1047,7 +965,7 @@
     "z-loss": {
       name: "output softmax z-loss",
       aliases: ["z-loss"],
-      home: "08-training-instabilities.html#clipping",
+      home: "08-training-instabilities.html#modern-stabilizers",
       gloss: "A small auxiliary penalty on log^2(Z), the squared log-partition function of the final output logits, preventing logit magnitude drift and numerical divergence in mixed precision.",
       phrase: "a penalty on squared log-normalizer magnitude keeping output logits bounded",
       deps: ["instability"],
@@ -1064,8 +982,7 @@
       deps: ["gradient-norm", "fix-order"],
       src: "L1948-L1983",
       kind: "procedure",
-      ours: false,
-      fluentAt: "PT6"
+      ours: false
     },
     "input-pipeline": {
       name: "input-bound pipeline",

@@ -23,7 +23,7 @@
  *       and a bracket on the y axis over their difference, "outside the band".
  *   Direct labels "best weight decay" and "no weight decay" name the curves in both panels.
  *
- * No parameter, preset or seed. The data table lists both curves at every sampled rate.
+ * No parameter, preset or seed.
  */
 (function () {
   'use strict';
@@ -488,29 +488,6 @@
     if (state) { settleLabels(pa, 'a'); settleLabels(pb, 'b'); }
   }
 
-  function table(state) {
-    var f3 = by('fixed3'), f4 = by('fixed4');
-    var lo = state.preferred[0], hi = state.preferred[1];
-    return {
-      columns: [
-        { key: 'lr', label: 'Learning rate', format: function (v) { return TP.fmt.exp10(Math.log(v) / Math.LN10); } },
-        { key: 'wd', label: 'Validation error, best weight decay', format: f4 },
-        { key: 'none', label: 'Validation error, no weight decay', format: f4 },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: state.rows.map(function (r) {
-        var notes = [];
-        if (near(r.u, state.optima.wd.u)) notes.push('best weight decay’s optimum, (a) and (b)');
-        if (near(r.u, state.optima.none.u)) notes.push('no weight decay’s optimum, (a)');
-        if (near(r.u, state.unfair.u)) notes.push('no weight decay’s best within the preferred rates, (b)');
-        if (r.u >= lo - 1e-9 && r.u <= hi + 1e-9) notes.push('preferred rate');
-        return { lr: r.lr, wd: r.wd, none: r.none, note: notes.join('; ') };
-      }),
-      caption: 'Validation error of the two curves at each sampled learning rate. Each curve’s noise band spans ' +
-        f3(state.band) + ' above and below it. The preferred rates run from ' + TP.fmt.exp10(lo) + ' to ' + TP.fmt.exp10(hi) + '.'
-    };
-  }
-
   function quantities(state) {
     return {
       curvature: TP.baseline.CURVATURE,
@@ -536,7 +513,6 @@
       params: {},
       apply: apply,
       draw: draw,
-      table: table,
       quantities: quantities
     });
   }

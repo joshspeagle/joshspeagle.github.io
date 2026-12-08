@@ -79,7 +79,7 @@
       var phone = W < 420;
       var m = { t: 16, r: 14, b: 38, l: phone ? 62 : 64 }, H = phone ? 190 : 210;
       var pw = W - m.l - m.r, ph = H - m.t - m.b;
-      var x0 = 0, x1 = 20500, y0 = 0.228, y1 = 0.302;
+      var x0 = 0, x1 = 20500, y0 = 0.226, y1 = 0.304;
       var X = function (s) { return m.l + (s - x0) / (x1 - x0) * pw; };
       var Y = function (v) { return m.t + (1 - (v - y0) / (y1 - y0)) * ph; };
       var svg = svgEl('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, 'class': 'p09-sch-svg' }, plot);

@@ -1040,67 +1040,96 @@
     brand.appendChild(el('span', { class: 'brand-series' }, cfg.shortTitle || cfg.title || 'Notes'));
     brandGroup.appendChild(brand);
 
+    var isStandalone = !!(cfg.standalone || !(TP.pages && TP.pages.length));
     var numbered = (TP.pages || []).filter(function (p) { return !p.unnumbered; });
-    if (page && !page.unnumbered) {
+    if (!isStandalone && page && !page.unnumbered) {
       var partNum = numbered.indexOf(page) + 1;
       brandGroup.appendChild(el('span', { class: 'where' }, 'Part ' + partNum + ' of ' + numbered.length));
+    } else if (cfg.flowchartPage && here === cfg.flowchartPage) {
+      brandGroup.appendChild(el('span', { class: 'where' }, 'Flowchart'));
     } else if (here === 'design-sheet.html') {
       brandGroup.appendChild(el('span', { class: 'where' }, 'Design sheet'));
     }
     header.appendChild(brandGroup);
 
-    var nav = el('nav', { 'aria-label': 'Series navigation', id: 'site-nav', class: 'site-nav' });
-    nav.appendChild(el('a', {
-      class: 'btn small' + (here === 'index.html' ? ' is-active' : ''),
-      href: link('index.html')
-    }, 'Contents'));
-
-    var drop = el('details', { class: 'nav-dropdown' });
-    var sum = el('summary', { class: 'btn small' }, 'Posts \u25be');
-    drop.appendChild(sum);
-    var menu = el('div', { class: 'nav-menu' });
-    (TP.pages || []).forEach(function (p) {
-      var a = el('a', {
-        class: 'nav-menu-item' + (p.file === here ? ' is-current active' : ''),
-        href: link(p.file)
-      });
-      if (p.file === here) a.setAttribute('aria-current', 'page');
-      var kickerText = 'Overview';
-      if (!p.unnumbered) {
-        kickerText = String(numbered.indexOf(p) + 1);
-      } else if (p.file.indexOf('reference') >= 0) {
-        kickerText = 'Ref';
-      }
-      var cleanTitle = p.title.replace(/^Post\s+\d+\s+[\u2014\-:]\s*/i, '');
-      a.appendChild(el('span', { class: 'nav-menu-kicker' }, kickerText));
-      a.appendChild(el('span', { class: 'nav-menu-title' }, cleanTitle));
-      menu.appendChild(a);
-    });
-    var dsLink = el('a', { class: 'nav-menu-item nav-menu-aux' + (here === 'design-sheet.html' ? ' is-current' : ''), href: link('design-sheet.html') });
-    dsLink.appendChild(el('span', { class: 'nav-menu-kicker' }, '\u2726'));
-    dsLink.appendChild(el('span', { class: 'nav-menu-title' }, 'Design sheet (components and colors)'));
-    menu.appendChild(dsLink);
-    var wrLink = el('a', { class: 'nav-menu-item nav-menu-aux', href: writingHref });
-    wrLink.appendChild(el('span', { class: 'nav-menu-kicker' }, '\u2190'));
-    wrLink.appendChild(el('span', { class: 'nav-menu-title' }, 'All writing on joshspeagle.com'));
-    menu.appendChild(wrLink);
-    drop.appendChild(menu);
     if (inSiteHub) {
       doc.querySelectorAll('.site-footer a[href="https://joshspeagle.com"]').forEach(function (a) { a.href = homeHref; });
       doc.querySelectorAll('.site-footer a[href="https://joshspeagle.com/writing.html"]').forEach(function (a) { a.href = writingHref; });
     }
-    doc.addEventListener('click', function (ev) {
-      if (drop.open && !drop.contains(ev.target)) drop.open = false;
-    });
-    doc.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && drop.open) { drop.open = false; sum.focus(); }
-    });
-    nav.appendChild(drop);
 
-    nav.appendChild(el('a', {
-      class: 'btn small' + (here === 'pages/reference.html' ? ' is-active' : ''),
-      href: link('pages/reference.html')
-    }, 'Reference'));
+    var nav = el('nav', {
+      'aria-label': isStandalone ? 'Post navigation' : 'Series navigation',
+      id: 'site-nav',
+      class: 'site-nav'
+    });
+    if (isStandalone) {
+      nav.appendChild(el('a', { class: 'btn small', href: writingHref }, '\u2190 All writing'));
+    } else {
+      nav.appendChild(el('a', {
+        class: 'btn small' + (here === 'index.html' ? ' is-active' : ''),
+        href: link('index.html')
+      }, 'Contents'));
+
+      if (cfg.flowchartPage) {
+        nav.appendChild(el('a', {
+          class: 'btn small' + (here === cfg.flowchartPage ? ' is-active' : ''),
+          href: link(cfg.flowchartPage)
+        }, 'Flowchart'));
+      }
+
+      var drop = el('details', { class: 'nav-dropdown' });
+      var sum = el('summary', { class: 'btn small' }, 'Posts \u25be');
+      drop.appendChild(sum);
+      var menu = el('div', { class: 'nav-menu' });
+      (TP.pages || []).forEach(function (p, i) {
+        var a = el('a', {
+          class: 'nav-menu-item' + (p.file === here ? ' is-current active' : ''),
+          href: link(p.file)
+        });
+        if (p.file === here) a.setAttribute('aria-current', 'page');
+        var kickerText = 'Overview';
+        if (!p.unnumbered) {
+          kickerText = String(numbered.indexOf(p) + 1);
+        } else if (p.file.indexOf('reference') >= 0) {
+          kickerText = 'Ref';
+        }
+        var cleanTitle = p.title.replace(/^Post\s+\d+\s+[\u2014\-:]\s*/i, '');
+        a.appendChild(el('span', { class: 'nav-menu-kicker' }, kickerText));
+        a.appendChild(el('span', { class: 'nav-menu-title' }, cleanTitle));
+        menu.appendChild(a);
+        if (i === 0 && cfg.flowchartPage) {
+          var fcItem = el('a', {
+            class: 'nav-menu-item' + (here === cfg.flowchartPage ? ' is-current active' : ''),
+            href: link(cfg.flowchartPage)
+          });
+          if (here === cfg.flowchartPage) fcItem.setAttribute('aria-current', 'page');
+          fcItem.appendChild(el('span', { class: 'nav-menu-kicker' }, 'Map'));
+          fcItem.appendChild(el('span', { class: 'nav-menu-title' }, 'Interactive tuning flowchart'));
+          menu.appendChild(fcItem);
+        }
+      });
+      var dsLink = el('a', { class: 'nav-menu-item nav-menu-aux' + (here === 'design-sheet.html' ? ' is-current' : ''), href: link('design-sheet.html') });
+      dsLink.appendChild(el('span', { class: 'nav-menu-kicker' }, '\u2726'));
+      dsLink.appendChild(el('span', { class: 'nav-menu-title' }, 'Design sheet (components and colors)'));
+      menu.appendChild(dsLink);
+      var wrLink = el('a', { class: 'nav-menu-item nav-menu-aux', href: writingHref });
+      wrLink.appendChild(el('span', { class: 'nav-menu-kicker' }, '\u2190'));
+      wrLink.appendChild(el('span', { class: 'nav-menu-title' }, 'All writing on joshspeagle.com'));
+      menu.appendChild(wrLink);
+      drop.appendChild(menu);
+      doc.addEventListener('click', function (ev) {
+        if (drop.open && !drop.contains(ev.target)) drop.open = false;
+      });
+      doc.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && drop.open) { drop.open = false; sum.focus(); }
+      });
+      nav.appendChild(drop);
+
+      nav.appendChild(el('a', {
+        class: 'btn small' + (here === 'pages/reference.html' ? ' is-active' : ''),
+        href: link('pages/reference.html')
+      }, 'Reference'));
+    }
     var th = el('button', { class: 'btn small theme-btn', type: 'button' });
     function labelTheme() {
       var icon = theme === 'light' ? '\u2600' : '\u263e';
@@ -1275,7 +1304,7 @@
     var wide = wideQuery ? wideQuery.matches : true;
     var lastBottom = -Infinity;
     each(notes, function (note) { note.classList.remove('inline'); });
-    var wides = Array.prototype.slice.call(doc.querySelectorAll('main.page .l-wide, main.page .l-full'));
+    var wides = Array.prototype.slice.call(doc.querySelectorAll('main.page .l-wide, main.page .l-full, main.page figure.fig, main.page figure.schematic'));
     each(notes, function (note) {
       if (!wide) { note.style.top = ''; return; }
       var host = note.offsetParent;

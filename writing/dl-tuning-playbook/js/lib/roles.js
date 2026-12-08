@@ -33,8 +33,7 @@
  *     the learning rate and weight decay stay nuisance because their best values generally depend
  *     on the model (L569-L572, L612-L617), the dropout rate stays nuisance as the playbook says it
  *     is once dropout is adopted (L659-L661), with fixed accepted, and the feedback of those cells
- * quotes the procedure of L599-L617. ( figure fixes made the dropout rate nuisance,
- * under the lead's ruling on the review notes; it was fixed by preference before.)
+ *     quotes the procedure of L599-L617.
  *   - Every cell whose preferred role is fixed carries a note that states its caveat, in the words
  *     of L561-L563 (caveat()).
  *   - "Dropout, on or off" has a cell under goals 2 and 3, fixed in both, on the playbook's rule
@@ -161,7 +160,7 @@
   var QUOTE_ACT_ALL = Q('the choice of activation function could be a scientific hyperparameter (is ReLU or tanh a better choice for our problem?), a nuisance hyperparameter (is the best 5-layer model better than the best 6-layer model when we allow several different possible activation functions?), or a fixed hyperparameter (for ReLU nets, does adding batch normalization in a particular position help?)', 583, 588);
   var QUOTE_ACT_DEPTH = Q('The activation function could be a fixed hyperparameter if we have determined in prior experiments that the best choice of activation function is not sensitive to model depth', 573, 575);
   var QUOTE_CHOICE = Q(['the ', I('choice'), ' of optimizer is typically a scientific hyperparameter or fixed hyperparameter'], 639, 640);
-  /* the optimizer under a goal that compares no optimizers (fidelity read of page 4, finding 12c) */
+  /* Optimizer choice under a goal that makes no comparison between optimizers. */
   function choiceFixed(g) {
     return ['It is scientific ', Q('if our experimental goal involves making fair comparisons between two or more different optimizers', 641, 642),
       '. This goal measures ', g.measures, ' and compares no optimizers, so the exercise fixes the optimizer.'];

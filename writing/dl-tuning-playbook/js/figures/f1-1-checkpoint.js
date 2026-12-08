@@ -325,26 +325,6 @@ var CAL = {
         }
       },
       readout: function (state) { return readoutText(state.seed, state.k); },
-      table: function (state, ctx) {
-        var k = state.k, buf = bufferOf(state.seed, k), s = summaryOf(state.seed), rows = [];
-        for (var i = 1; i <= k; i++) {
-          var e = runOf(state.seed).evals[i - 1], note = [];
-          if (k >= N && i - 1 === s.selected) note.push('selected');
-          if (k >= N && i === N) note.push('last');
-          rows.push({ step: e.step, value: e.value, noiseFree: e.noiseFree, inBuffer: buf.indexOf(i - 1) >= 0 ? 'yes' : 'no', note: note.join(', ') });
-        }
-        return {
-          columns: [
-            { key: 'step', label: 'Checkpoint step', format: fmt.int },
-            { key: 'value', label: 'Validation error', format: f4 },
-            { key: 'noiseFree', label: 'Noise-free value', format: f4 },
-            { key: 'inBuffer', label: 'In the buffer at step ' + stepText(k) },
-            { key: 'note', label: 'Checkpoint' }
-          ],
-          rows: rows,
-          caption: 'The ' + k + ' checkpoints saved up to step ' + stepText(k) + ' at seed ' + state.seed + '.'
-        };
-      },
       quantities: function (state) { return quantitiesOf(state.seed, state.k); }
     });
     TP.run(fig, {

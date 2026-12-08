@@ -58,8 +58,7 @@
  * targetFor(c), TARGET times the loss scale, so that it stays the same fraction of the starting loss
  * at every scale.
  *
- * The loss scale (the lead's ruling on the practitioner's finding 5, F2.1's control
- * c = 1, 10, 100). SGD, momentum and Nesterov multiply the gradient by the learning rate, so a run at
+ * Loss scale control (c = 1, 10, 100). SGD, momentum and Nesterov multiply the gradient by the learning rate, so a run at
  * scale c and rate eta takes the same steps as a run at scale 1 and rate c eta, and their fastest rates
  * and bounds fall by the factor c. RMSProp, Adam and NAdam divide by the root of the gradients' second
  * moment, so their steps are nearly the same at every scale (exactly, apart from eps and RMSProp's

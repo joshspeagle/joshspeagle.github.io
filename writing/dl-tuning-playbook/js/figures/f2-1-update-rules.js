@@ -1046,7 +1046,7 @@ var CAL = {
 
   /* ---- the focus rule's update, README L2034-L2086 ---- */
   function H(name, tex) { return '\\htmlClass{hp hp-' + name + '}{' + tex + '}'; }
-  var GRAD = '\\nabla \\mathcal{l}(\\theta_t)';
+  var GRAD = '\\nabla \\ell(\\theta_t)';
   function ruleTex(rule) {
     /* the learning rate is eta for every rule (the Playbook writes alpha for Adam and NAdam) */
     var ETA = H('lr', '\\eta_t'), ALPHA = ETA, m = HP[rule];
@@ -1304,32 +1304,6 @@ var CAL = {
       readout: function (state, ctx) {
         var v = ctx.values, tr = traceBy(state.key) || traceOf(v);
         return readoutText(v, tr, state.t);
-      },
-      table: function (state, ctx) {
-        var v = ctx.values, tr = traceBy(state.key) || traceOf(v), t = state.t, rules = tr.rules;
-        var cols = [{ key: 'lr', label: 'Learning rate', format: fmt.lr }];
-        rules.forEach(function (r) { cols.push({ key: r, label: NAME[r] + ', steps to the target' }); });
-        var sums = {};
-        rules.forEach(function (r) { sums[r] = summaryOf(r, v, false) || settledSummaries[r] || []; });
-        var rows = RATES.map(function (lr, k) {
-          var row = { lr: lr };
-          rules.forEach(function (r) {
-            var s = sums[r][k];
-            row[r] = !s ? '' : s.diverged ? 'diverges' : s.slow ? 'more than ' + TP.fmt.int(AXIS_END) : s.crossing == null ? 'no progress' : TP.fmt.int(s.crossing);
-          });
-          return row;
-        });
-        var at = rules.map(function (r) {
-          var run = tr.byRule[r], k = Math.min(t, run.steps), st = statusAt(run, t);
-          var where = inFrameA(run.x[k], run.y[k]) || Math.abs(run.x[k]) < 1e5 ? '(' + fmt.pos(run.x[k]) + ', ' + fmt.pos(run.y[k]) + ')' : 'outside the plane drawn';
-          var res = st.kind === 'diverged' ? 'diverges at step ' + fmt.int(st.step) : st.kind === 'crossing' ? 'last crosses the target at step ' + fmt.int(st.step)
-            : st.kind === 'stalled' ? 'no progress since step ' + fmt.int(st.step) : st.kind === 'open' ? 'not at the target by step ' + fmt.int(st.step) : 'running';
-          return NAME[r] + ' at ' + where + ', loss ' + fmt.loss(run.loss[k]) + ', ' + res;
-        });
-        return {
-          columns: cols, rows: rows,
-          caption: 'Steps to the target loss of ' + fmt.loss(tr.target) + ' at loss scale ' + tr.c + ' and each learning rate. At step ' + fmt.int(t) + ' of the run at ' + fmt.lr(v.lr) + ': ' + at.join('; ') + '.'
-        };
       },
       quantities: function (state, ctx) {
         var v = ctx.values, tr = traceBy(state.key) || traceOf(v);

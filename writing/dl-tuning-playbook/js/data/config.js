@@ -14,6 +14,7 @@
     writingUrl: "https://joshspeagle.com/writing.html",
     writingLabel: "Writing",
     pagesPrefix: "pages/",
+    flowchartPage: "pages/flowchart.html",
     referencePage: "pages/reference.html",
     designSheetPage: "design-sheet.html",
     sourceUrl: "https://github.com/google-research/tuning_playbook",

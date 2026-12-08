@@ -12,14 +12,13 @@
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="../css/figures/fig-sweep.css">
   <link rel="stylesheet" href="../css/figures/fig-budget-line.css">
   <link rel="stylesheet" href="../css/figures/fig-extend.css">
   <link rel="stylesheet" href="../css/pages/07-training-horizon.css">
 </head>
 <body data-page="pages/07-training-horizon.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#main">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 7 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#main">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 7 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
 
   <main id="main" class="page">
     <header class="post-header">
@@ -28,23 +27,33 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <span><a href="https://github.com/google-research/tuning_playbook#determining-the-number-of-steps-for-each-training-run" target="_blank" rel="noopener">Notes on the Playbook's section on the number of training steps ↗</a></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#determining-the-number-of-steps-for-each-training-run" target="_blank" rel="noopener">Playbook &middot; Number of training steps ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
 
-    <p class="lede">Before launching a study, you must choose how many steps each trial trains for, and that choice shapes every comparison. Stop too early and models stay undertrained; train too long and dozens of trials waste compute on flat curves. The Playbook anchors that decision on whether extra compute would keep lowering validation loss. Below I separate those two regimes, derive the fixed-budget rules, examine learning-rate schedules including constant-then-decay cooldowns, and lay out tuning in rounds of increasing length.</p>
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_compute&amp;post=7">Compute-bound?</a>
+        <a class="map-strip-step" href="flowchart.html?step=h_notbound&amp;post=7">Fixed vs. short rounds</a>
+        <a class="map-strip-step" href="flowchart.html?step=h_extend&amp;post=7">Extend schedule &amp; test</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=7">Open full flowchart →</a>
+    </nav>
 
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Separate compute-bound from saturated workloads:</strong> Ask first whether curves are still improving at the end of a run (<a href="#regimes">Two kinds of workload</a>).</li>
-        <li><strong>Fix <code>max_train_steps</code> inside every study:</strong> Calibrate an initial budget with a fast constant-rate sweep, then move it from best-checkpoint steps (<a href="#not-bound">One budget per study</a>).</li>
-        <li><strong>Match decay schedules to the horizon:</strong> Non-constant schedules boost late convergence, while trapezoidal cooldowns save pre-decay checkpoints (<a href="#schedules">Learning-rate schedules</a>).</li>
-        <li><strong>Scale length in rounds when compute-bound:</strong> Run cheap Round-1 exploration, pair width transfer with horizon checks, and stretch high-rate steps in Round 2 (<a href="#bound">Tuning in rounds</a>).</li>
-      </ul>
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Separate saturated workloads from compute-bound runs before picking a step budget. Keep <code>max_train_steps</code> fixed inside every study and refine it from best-checkpoint timing, or tune in rounds of increasing length while spending Round-2 growth at high learning rates.</p>
     </aside>
+
+    <p class="lede">
+      Before launching a study, you have to choose how many steps every trial trains for, and that number shapes every downstream comparison. Stop too early and strong configurations stay undertrained. Train too long and dozens of trials burn compute on flat validation curves. Below I separate saturated and compute-bound regimes, explain why budgets stay fixed inside each sweep, examine decay schedules alongside constant-then-decay cooldowns, and trace how to scale training length across rounds.
+    </p>
 
     <article class="post-body">
 
@@ -104,7 +113,7 @@
       </figure>
 
       <section class="prose" id="regimes-more">
-        <p data-src="1159-1163">I find one implication of the compute-bound case clarifying. When time bounds optimization, speeding up step throughput or convergence produces the exact same outcome as extra runtime, making the effective target as long a run as you can afford. That does not mean raw runtime is the sole lever, a point the Playbook underscores.</p>
+        <p data-src="1159-1163">I find one implication of the compute-bound case clarifying. When time bounds optimization, speeding up step throughput or convergence produces the exact same accuracy gain as extra runtime, making the effective target as long a run as you can afford.<span class="sidenote">Teams often swap hardware or compile faster kernels hoping for better final validation error without touching hyperparameters. Speeding up each step buys accuracy only when training is compute-bound and stopped early. On a saturated workload, faster GPUs just reach the same plateau sooner.</span> That does not mean raw runtime is the sole lever, a point the Playbook states directly.</p>
 
         <p data-src="1177-1184">One force crosses both regimes cleanly. Pipeline changes that increase gradient variance from step to step slow optimization progress and force larger step counts for equal validation error. The Playbook names three common culprits:</p>
         <ul data-src="1182-1184">
@@ -112,7 +121,7 @@
           <li>adding data augmentation,</li>
           <li>adding stochastic regularization such as dropout.</li>
         </ul>
-        <p>The two regimes pose distinct engineering problems. Without a compute bottleneck, you want enough steps for convergence without wasted flops; when compute-bound, runtime is capped, so you tune inside fixed step budgets. Following the Playbook, I work through saturated horizons first before turning to rounds for compute-bound runs.</p>
+        <p>The two regimes pose distinct engineering problems. Without a compute bottleneck, you want enough steps for convergence without wasted flops. When compute-bound, runtime is capped, so you tune inside fixed step budgets. Following the Playbook, I work through saturated horizons first before turning to rounds for compute-bound runs.</p>
       </section>
 
       <!-- ============================== One budget per study ============================== -->
@@ -126,7 +135,7 @@
           <p>Never tune the <code>max_train_steps</code> number in a study. Pick a value and use it for all trials. From these trials, plot the training step that retrospective checkpoint selection finds in order to refine the choice of <code>max_train_steps</code>.</p>
         </blockquote>
 
-        <p>The rule arrives without derivation, yet its logic follows directly from how decay schedules index progress. Standard schedules scale step size by elapsed fraction:</p>
+        <p>The rule arrives without derivation, yet its logic follows directly from how decay schedules index progress. Standard schedules scale step size by elapsed fraction,</p>
         $$\eta_t = \eta \, s\!\left(\frac{t}{S_{\max}}\right),$$
         <p>where $\eta$ is the base learning rate, $S_{\max}$ is <dfn data-concept="max-train-steps"><code>max_train_steps</code></dfn>, and $s$ falls from 1 toward 0 (<a href="#fig-schedule-families" class="figref" data-static-figref="1">Figure 4</a> draws four common forms). Varying $S_{\max}$ inside a study gives two runs with identical $\eta$ different learning rates at every step plus different update totals. Holding $S_{\max}$ fixed isolates your scientific variables cleanly while still logging each trial's best step to adjust $S_{\max}$ in the next round.</p>
       </section>
@@ -135,9 +144,9 @@
       <section class="prose" id="sweep">
         <h2>A first value from a learning-rate sweep</h2>
 
-        <p data-src="1205-1217">That leaves a bootstrap problem for the opening study before any best checkpoints exist. The Playbook estimates initial steps from a constant-rate sweep trained until the model "perfectly fits" the training set. Here "perfect fit" is deliberately pragmatic, such as training misclassification reaching zero when cross-entropy keeps drifting down in unregularized logit growth.</p>
+        <p data-src="1205-1217">That leaves a bootstrap problem for the opening study before any best checkpoints exist. The Playbook estimates initial steps from a constant-rate sweep trained until the model "perfectly fits" the training set. Here "perfect fit" is deliberately pragmatic, such as training misclassification reaching zero when cross-entropy keeps drifting down in unregularized logit growth.<span class="sidenote">With cross-entropy loss and weight decay turned off, network weights keep growing to push logits sharper even after every training label is already predicted right. Stopping on zero training error gives a crisp criterion without chasing tiny numerical loss floors.</span></p>
 
-        <p data-src="1228-1251">The Playbook places this routine inside a collapsible box titled <a href="https://github.com/google-research/tuning_playbook#algorithm-for-picking-an-initial-candidate-for-max_train_steps-using-a-learning-rate-sweep" target="_blank" rel="noopener">"Algorithm for picking an initial candidate for max_train_steps using a learning rate sweep" ↗</a>, assuming the training split can be memorized at constant rate:</p>
+        <p data-src="1228-1251">The Playbook places this routine inside a collapsible box titled <a href="https://github.com/google-research/tuning_playbook#algorithm-for-picking-an-initial-candidate-for-max_train_steps-using-a-learning-rate-sweep" target="_blank" rel="noopener">"Algorithm for picking an initial candidate for max_train_steps using a learning rate sweep" ↗</a>. Assuming a constant learning rate can memorize the training split, run four steps:</p>
 
         <ol class="p07-steps" data-src="1236-1251">
           <li><span class="p07-step-head">Find any configuration that fits the training set.</span> Its <code>max_train_steps</code> becomes a generous ceiling, $N$.</li>
@@ -151,9 +160,7 @@
         <p>The boundary check matters more than it first appears because an edge-clipped sweep returns deceptive numbers that look healthy on loss curves. <a href="#fig-sweep" class="figref" data-static-figref="1">Figure 2</a> runs that failure mode in a small simulated problem with memorization set at training loss below <span data-num="fig-sweep:model:threshold">10⁻³</span>.</p>
       </section>
 
-      <figure class="fig" id="fig-sweep" role="group" aria-labelledby="fig-sweep-title"
-              data-playbook-quote="Run a constant learning rate sweep (i.e. grid search the learning rate) without data augmentation and without regularization where each trial trains for N steps. The number of steps required for the fastest trial in the sweep to reach perfect training performance is our initial guess for max_train_steps. ... At a minimum, we should check that the optimal learning rate in the study is not at the boundary of the search space."
-              data-playbook-src="1228-1251">
+      <figure class="fig" id="fig-sweep" role="group" aria-labelledby="fig-sweep-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 2</span>
           <span class="fig-title" id="fig-sweep-title">A learning-rate sweep sets the first step budget</span>
@@ -164,9 +171,9 @@
           <div class="fig-tut-step-data" data-label="Move the grid up" data-params='{"center":-1,"landscape":false}'>Shifted up by a decade, the grid now reaches a rate that is too high to fit, 0.281. The fastest rate, 0.158, sits inside the grid and fits in 11,700 steps. The first grid overstated the budget by a factor of 3.9.</div>
           <div class="fig-tut-step-data" data-label="The whole curve" data-params='{"center":-1,"landscape":true}'>The gray line adds the steps to fit at every learning rate. It falls as the rate grows, reaches its minimum near 0.15, and stops where higher rates no longer fit. A grid can locate that minimum only if it brackets it.</div>
         </div>
-        <p class="fig-task">Drag either edge of the grid in (a) along the learning-rate axis until the fastest rate is no longer at an edge.</p>
+        <p class="fig-task">Drag either edge of the grid in (a) along the learning-rate axis until the fastest rate sits inside the grid, hover any rate to trace its loss curve in (b), or click "show the whole curve".</p>
         <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-        <p class="fig-caption">(a) Seven constant learning rates a <span data-num="fig-sweep:model:grid-spacing">quarter decade</span> apart, each trained for up to <span data-num="fig-sweep:model:steps-limit">200,000</span> steps. Filled dots give the steps each rate needs to fit, open circles mark rates that never fit, and the ring marks the fastest. (b) The training loss of the ringed rate, or of the highlighted rate. In the default grid the fastest rate, <span data-num="fig-sweep:default:fastest-lr">0.0281</span>, sits at the <span data-num="fig-sweep:default:edge">upper</span> edge and needs <span data-num="fig-sweep:default:steps">45,200</span> steps. A grid a decade higher finds <span data-num="fig-sweep:centered:fastest-lr">0.158</span> inside the grid at <span data-num="fig-sweep:centered:steps">11,700</span> steps, so the first grid overstated the budget <span data-num="fig-sweep:centered:overstatement">3.9</span>-fold.</p>
+        <p class="fig-caption">(a) Seven constant learning rates spaced <span data-num="fig-sweep:model:grid-spacing">a quarter decade</span> apart, each trained for up to <span data-num="fig-sweep:model:steps-limit">200,000</span> steps. Filled dots give the steps each rate needs to fit, open circles mark rates that never fit, and the ring marks the fastest. (b) The training loss of the ringed rate, or of the highlighted rate. In the default grid the fastest rate, <span data-num="fig-sweep:default:fastest-lr">0.0281</span>, sits at the <span data-num="fig-sweep:default:edge">upper</span> edge and needs <span data-num="fig-sweep:default:steps">45,200</span> steps. A grid a decade higher finds <span data-num="fig-sweep:centered:fastest-lr">0.158</span> inside the grid at <span data-num="fig-sweep:centered:steps">11,700</span> steps, so the first grid overstated the budget <span data-num="fig-sweep:centered:overstatement">3.9</span>-fold.</p>
         <details class="fig-model"><summary>How this toy works</summary>
           <p>The runs come from a small training-dynamics model, which tracks the expected training loss of SGD with noisy gradients on a quadratic with several directions of different curvature. Each run uses a constant learning rate, with the toy's early-instability feature switched off. A run "fits" when its training loss first drops below <span data-num="fig-sweep:model:threshold">10⁻³</span>, a threshold chosen for this figure. Rates above about 0.17 settle at a loss above the threshold, and rates above about 0.4 diverge. Every number is computed ahead of time and stored with the figure. The step counts describe this toy and carry no information about any real network.</p>
         </details>
@@ -180,7 +187,7 @@
       <section class="prose" id="refine">
         <h2>Reading where the best checkpoints fall</h2>
 
-        <p data-src="1194-1202">Once a fixed-budget study completes, inspect each trial's winning step $t_i^\star$ chosen by retrospective selection. Plotting them as normalized fractions of the budget keeps studies on one scale:</p>
+        <p data-src="1194-1202">Once a fixed-budget study completes, inspect each trial's winning step $t_i^\star$ chosen by retrospective selection. Plotting them as normalized fractions of the budget keeps studies comparable,</p>
         $$\rho_i = \frac{t_i^\star}{S_{\max}}, \qquad 0 \le \rho_i \le 1,$$
         <p>where $\rho_i$ marks when trial $i$ peaked (<a href="#fig-budget-line" class="figref" data-static-figref="1">Figure 3</a>). The Playbook gives two diagnostics:</p>
         <ul class="p07-rules" data-src="1198-1202">
@@ -190,9 +197,7 @@
         <p>Those two thresholds are asymmetric for good reason. Peaking across every trial in the opening tenth leaves 90% of compute unused, proving clear over-budgeting. Late checkpoints carry weaker certainty because learning-rate decay drives error down near the finish even under adequate budgets, so the second rule pairs longer runs with re-tuning the schedule.</p>
       </section>
 
-      <figure class="fig" id="fig-budget-line" role="group" aria-labelledby="fig-budget-line-title"
-              data-playbook-quote="Never tune the max_train_steps number in a study. Pick a value and use it for all trials. From these trials, plot the training step that retrospective checkpoint selection finds in order to refine the choice of max_train_steps. For example, if the best step is always during the first 10% of training, then the maximum number of steps is way too high. Alternatively, if the best step is consistently in the last 25% of training we might benefit from training longer and re-tuning the decay schedule."
-              data-playbook-src="1194-1202">
+      <figure class="fig" id="fig-budget-line" role="group" aria-labelledby="fig-budget-line-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 3</span>
           <span class="fig-title" id="fig-budget-line-title">Where the best checkpoints fall at different budgets</span>
@@ -203,7 +208,7 @@
           <div class="fig-tut-step-data" data-label="Far too long" data-params='{"budget":150000}'>At 150,000 steps every one of the twelve best steps falls in the first tenth. The validation curves flattened long ago, and nine tenths of each run did not help. The Playbook's first rule fires.</div>
           <div class="fig-tut-step-data" data-label="Too short" data-params='{"budget":2200}'>At 2,200 steps every best step falls in the last quarter, because every curve is still falling when the run stops. The second rule fires, and a longer budget is the next thing to try.</div>
         </div>
-        <p class="fig-task">Drag the budget line in (a) and watch the best steps in (b) move between the first tenth and the last quarter of the run.</p>
+        <p class="fig-task">Drag the budget line in (a) to move the best steps in (b) between the first tenth and the last quarter, hover any dot for trial details, or click "Draw again" for a fresh 12-trial study.</p>
         <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
         <p class="fig-caption">(a) Validation error of <span data-num="fig-budget-line:model:trials">12</span> simulated trials, evaluated every <span data-num="fig-budget-line:model:interval">200</span> steps. The vertical line is the study's budget, and each dot is a trial's best evaluation at or before it. (b) The same best steps as a fraction of the budget, with the first tenth and the last quarter shaded. At the provisional budget of <span data-num="fig-budget-line:model:provisional-budget">20,000</span> steps, <span data-num="fig-budget-line:default:first-tenth">1</span> best step falls in the first tenth and <span data-num="fig-budget-line:default:last-quarter">0</span> in the last quarter. At <span data-num="fig-budget-line:all-first-tenth:budget">150,000</span> steps all twelve fall in the first tenth, and at <span data-num="fig-budget-line:all-last-quarter:budget">2,200</span> steps all twelve fall in the last quarter.</p>
         <details class="fig-model"><summary>How this toy works</summary>
@@ -302,7 +307,7 @@
       <section class="prose" id="schedules-more">
         <p>Warmup, shown by the gray strip opening each panel of <a href="#fig-schedule-families" class="figref" data-static-figref="1">Figure 4</a>, guards against early training divergence rather than convergence rate, so I leave it for <a href="08-training-instabilities.html">Part 8</a>.</p>
 
-        <p data-src="1615-1643">The Playbook's FAQ also diagnoses where jagged hand-drawn schedules in papers come from. Often practitioners run a simple curve until validation accuracy plateaus, drop the step size manually, and repeat before a deadline. Copying that finished trajectory fails because its corners reflect specific model and batch settings; automated validation-reactive schedules are fine, whereas brittle manual restarts are best avoided.</p>
+        <p data-src="1615-1643">The Playbook's FAQ also diagnoses where jagged hand-drawn schedules in papers come from. Often practitioners run a simple curve until validation accuracy plateaus, drop the step size manually, and repeat before a deadline.<span class="sidenote">Interactive step drops feel productive when deadlines loom, yet those stair-step bends record random batch fluctuations from a single run. Reusing the exact same drop steps after modifying the model rarely aligns with its actual loss plateaus.</span> Copying that finished trajectory fails because its corners reflect specific model and batch settings. Automated validation-reactive schedules are fine, whereas brittle manual restarts are best avoided.</p>
 
         <p>Since the Playbook, horizon-free training has matured along two paths. <cite data-ref="defazio2024">Defazio et al. (2024) <span class="cit-num"><a href="#ref-defazio2024">[1]</a></span></cite> show that Schedule-Free optimization replaces an explicit end-time $S_{\max}$ with continuous iterate averaging, matching tuned cosine schedules without freezing step budgets up front. Even better established in large pretraining is replacing end-to-end cosine decay with warmup-stable-decay cooldowns, examined alongside Round 2 extension below.</p>
       </section>
@@ -313,7 +318,7 @@
 
         <p data-src="1255-1270">Now consider the compute-bound regime. Loss keeps falling toward zero, so runtime and compute supply the only ceiling. Should every sweep run at full production length? The Playbook answers "not necessarily," trading relevance against search breadth (<a href="#fig-rounds" class="figref" data-static-figref="1">Figure 5</a>). Shorter trials buy far more experiments early on while saving full-length compute for final candidates, though insights won at 10% length do not automatically survive scaling to 20% or 100%.</p>
 
-        <p data-src="1271-1284">To balance both, the Playbook recommends <dfn data-concept="rounds-increasing">tuning in rounds of increasing length</dfn>. One to three rounds cover most projects cleanly; two rounds make an effective default:</p>
+        <p data-src="1271-1284">To balance both, the Playbook recommends <dfn data-concept="rounds-increasing">tuning in rounds of increasing length</dfn>. One to three rounds cover most projects cleanly, with two rounds as an effective default:</p>
         <ul data-src="1281-1284">
           <li><strong>Round 1:</strong> short runs screening model architectures and optimizer settings.</li>
           <li><strong>Round 2:</strong> a few full-length runs refining winning settings into the final model.</li>
@@ -356,29 +361,23 @@
             <div class="p07-round-cost">Total cost: 2 production runs</div>
           </div>
         </div>
-        <p class="fig-caption">An illustrative compute split, with each bar one trial drawn against the production run length. Round 1's twelve short trials together cost about as much as one production run, and the two highlighted configurations go on to Round 2. I chose the trial counts for illustration; the Playbook suggests that many questions can be answered at about 10% of the production length and recommends two rounds as a starting point.</p>
+        <p class="fig-caption">An illustrative compute split, with each bar one trial drawn against the production run length. Round 1's twelve short trials together cost about as much as one production run, and the two highlighted configurations go on to Round 2. I chose the trial counts for illustration. The Playbook suggests many questions can be answered at about 10% of the production length and recommends two rounds as a starting point.</p>
       </figure>
 
       <section class="prose" id="transfer">
-        <p data-src="1294-1300">Multi-round tuning bets that configurations winning early also win at full length. The Playbook emphasizes there is no theorem behind this, ranking hyperparameter classes strictly as educated suspicions (<a href="#fig-transfer" class="figref" data-static-figref="1">Figure 6</a>) while noting "we need more research."</p>
-      </section>
+        <p data-src="1294-1300">Multi-round tuning bets that configurations winning early also win at full length. The Playbook stresses there is no theorem behind this, ranking hyperparameter classes strictly as educated suspicions while noting "we need more research" (<a href="https://github.com/google-research/tuning_playbook#round-1" target="_blank" rel="noopener">Playbook Round 1 notes ↗</a>):</p>
 
-      <figure class="schematic" id="fig-transfer" role="group" aria-labelledby="fig-transfer-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 6</span>
-          <span class="fig-title" id="fig-transfer-title">What a short run can decide for a long one</span>
-          <span class="chip">The Playbook's ranking</span>
-        </figcaption>
-        <div class="p07-ladder-ends"><span>more likely to transfer</span></div>
-        <ol class="p07-ladder" data-src="1302-1335">
-          <li><span class="p07-tier">Very likely</span><span class="p07-tier-items">Warmup length, initialization</span><span class="p07-tier-why">Early training instability can be resolved in a short first round. The authors call these "the closest thing to a sure bet for transfer that we have."</span></li>
-          <li><span class="p07-tier">Likely</span><span class="p07-tier-items">Model architecture</span><span class="p07-tier-why">A dramatic win in the architecture usually transfers, "but there are probably many counterexamples."</span></li>
-          <li><span class="p07-tier">Might transfer</span><span class="p07-tier-items">Optimizer hyperparameters, data augmentation, regularization</span><span class="p07-tier-why">The optimizer's settings transfer "loosely." If the model cannot fit the training set perfectly, it may be in a regime where regularization is unlikely to help much.</span></li>
-          <li><span class="p07-tier">Unlikely to transfer perfectly</span><span class="p07-tier-items">Learning-rate schedule</span><span class="p07-tier-why">A square-root decay tuned on a few steps and extended to many leaves most of the long run at overly small steps.</span></li>
-        </ol>
-        <div class="p07-ladder-ends"><span>less likely to transfer</span></div>
-        <p class="fig-caption">The four tiers of the Playbook's Round 1 discussion, in its order of decreasing probability of transfer, with its examples. The authors present the ranking as their suspicions. <a href="https://github.com/google-research/tuning_playbook#round-1" target="_blank" rel="noopener">Read the Playbook's Round 1 notes ↗</a></p>
-      </figure>
+        <div class="p07-transfer-block" role="region" aria-label="What a short run can decide for a long one">
+          <div class="p07-ladder-ends"><span>More likely to transfer</span></div>
+          <ol class="p07-ladder" data-src="1302-1335">
+            <li><span class="p07-tier">Very likely</span><span class="p07-tier-items">Warmup length, initialization</span><span class="p07-tier-why">Early training instability can be resolved in a short first round. The authors call these "the closest thing to a sure bet for transfer that we have."</span></li>
+            <li><span class="p07-tier">Likely</span><span class="p07-tier-items">Model architecture</span><span class="p07-tier-why">A dramatic win in the architecture usually transfers, "but there are probably many counterexamples."</span></li>
+            <li><span class="p07-tier">Might transfer</span><span class="p07-tier-items">Optimizer hyperparameters, data augmentation, regularization</span><span class="p07-tier-why">The optimizer's settings transfer "loosely." If the model cannot fit the training set perfectly, it may sit in a regime where regularization rarely helps much.</span></li>
+            <li><span class="p07-tier">Unlikely to transfer perfectly</span><span class="p07-tier-items">Learning-rate schedule</span><span class="p07-tier-why">A square-root decay tuned on a few steps and stretched to many leaves most of the long run at overly tiny steps.</span></li>
+          </ol>
+          <div class="p07-ladder-ends"><span>Less likely to transfer</span></div>
+        </div>
+      </section>
 
       <section class="prose" id="short-horizon">
         <p data-src="1323-1335">The schedule sits last for good reason. Citing <cite data-ref="wu2018">Wu et al. (2018) <span class="cit-num"><a href="#ref-wu2018">[6]</a></span></cite>, the Playbook warns against choosing rates myopically over truncated horizons. Short runs inject <em>short-horizon bias</em> when gradient noise coexists with ill-conditioned curvature: tuning on small step counts favors overly timid learning rates. On a two-layer MNIST model, decay exponents tuned at 100 steps versus 20,000 steps diverged by over two orders of magnitude.</p>
@@ -387,7 +386,7 @@
           <summary>Why short runs favor small learning rates, in one dimension</summary>
           <p>Take one direction of the loss with curvature $\mu$, so $L(\theta) = \tfrac{\mu}{2}\theta^2$, and give each gradient independent noise $z_t$ with variance $\sigma_g^2$. One step of gradient descent with learning rate $\eta$ is</p>
           $$\theta_{t+1} = (1 - \eta\mu)\,\theta_t - \eta\, z_t.$$
-          <p>The mean of $\theta$ shrinks by $(1 - \eta\mu)$ per step, so progress spans roughly $1/(\eta\mu)$ steps. Spread settles where shrinkage balances injected noise:</p>
+          <p>The mean of $\theta$ shrinks by $(1 - \eta\mu)$ per step, so progress spans roughly $1/(\eta\mu)$ steps. Spread settles where shrinkage balances injected noise, giving equilibrium variance</p>
           $$\mathbb{E}\!\left[\theta^2\right]_\infty = \frac{\eta\,\sigma_g^2}{\mu\,(2 - \eta\mu)},$$
           <p>giving excess loss near $\eta\sigma_g^2/4$ for small $\eta\mu$. Lowering $\eta$ cuts this noise floor immediately along steep directions within a few steps, while slowing flat directions whose timescale $1/(\eta\mu)$ grows. Short runs capture the immediate drop before long flat tails register, biasing greedy tuning toward small $\eta$.</p>
         </details>
@@ -409,14 +408,12 @@
           <p>Run the best hyperparameter configuration from Round 1. (Speculation) Use the extra steps to extend the period of training at a high learning rate. E.g. if linear schedule then keep the length of the decay fixed from Round 1 and extend the period of constant lr in the beginning. For cosine decay, just keep the base lr from Round 1 and extend <code>max_train_steps</code> as in Chinchilla paper.</p>
         </blockquote>
 
-        <p>Notice that <dfn data-concept="schedule-extension">extending the schedule</dfn> diverges by shape: linear decay freezes its final decay length while elongating the flat plateau, whereas cosine stretches across the entire run. <a href="#fig-extend" class="figref" data-static-figref="1">Figure 7</a> contrasts both rules against the pitfall of resuming a finished run at rate zero.</p>
+        <p>Notice that <dfn data-concept="schedule-extension">extending the schedule</dfn> diverges by shape: linear decay freezes its final decay length while elongating the flat plateau, whereas cosine stretches across the entire run. <a href="#fig-extend" class="figref" data-static-figref="1">Figure 6</a> contrasts both rules against the pitfall of resuming a finished run at rate zero.</p>
       </section>
 
-      <figure class="fig l-wide" id="fig-extend" role="group" aria-labelledby="fig-extend-title"
-              data-playbook-quote="One common pitfall when adjusting learning rate schedules between rounds is using all the extra training steps with too small of a learning rate. ... (Speculation) Use the extra steps to extend the period of training at a high learning rate. E.g. if linear schedule then keep the length of the decay fixed from Round 1 and extend the period of constant lr in the beginning. For cosine decay, just keep the base lr from Round 1 and extend max_train_steps as in Chinchilla paper."
-              data-playbook-src="1285-1352">
+      <figure class="fig l-wide" id="fig-extend" role="group" aria-labelledby="fig-extend-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 7</span>
+          <span class="fig-num" data-static-fignum="1">Figure 6</span>
           <span class="fig-title" id="fig-extend-title">Where Round 2 spends its extra steps</span>
           <span class="chip">Interactive, closed-form schedules</span>
         </figcaption>
@@ -424,18 +421,18 @@
         <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
         <p class="fig-caption">Learning rate as a fraction of the base rate, against the step as a multiple of Round 1's length. Round 1 is gray, the Playbook's extension blue, and the pitfall (Round 1's schedule continued at its final rate) gold. The bars under each panel mark where each Round 2 schedule runs below half the base rate, with that fraction of Round 2 printed at the right. (a) Round 1 holds the base rate for <span data-num="fig-extend:model:constant-fraction">80%</span> of its length and then decays linearly. At the default Round 2 length of <span data-num="fig-extend:model:factor">4</span> times Round 1, the extension spends <span data-num="fig-extend:model:linear-extension-below">2.5%</span> of Round 2 below half the base rate and the pitfall <span data-num="fig-extend:model:linear-pitfall-below">77.5%</span>. (b) With cosine decay, the stretched cosine spends <span data-num="fig-extend:model:cosine-extension-below">50%</span> below half at any length, and the pitfall <span data-num="fig-extend:model:cosine-pitfall-below">87.5%</span>.</p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>Every curve is a closed-form schedule with base rate 1, Round 1 of length $T_1 = 1$, and Round 2 of length $T_2 = r\,T_1$ over multiplier $r$. Linear Round 1 holds 1 until 0.8 and decays linearly to 0 at 1; its extension keeps the decay span 0.2 and holds the base rate until $r - 0.2$. Cosine schedules follow $\tfrac{1}{2}(1 + \cos(\pi t / T))$, using $T = 1$ for Round 1 and $T = r$ for extension. The pitfall stops at Round 1's end and continues at zero through $r$. Counting time below $\eta/2$ is a diagnostic summary chosen in these notes rather than a Playbook rule, and it ignores how the final cooldown slope shapes validation error.</p>
+          <p>Every curve is a closed-form schedule with base rate 1, Round 1 of length $T_1 = 1$, and Round 2 of length $T_2 = k\,T_1$ over multiplier $k$. Linear Round 1 holds 1 until 0.8 and decays linearly to 0 at 1. Its extension keeps the decay span 0.2 and holds the base rate until $k - 0.2$. Cosine schedules follow $\tfrac{1}{2}(1 + \cos(\pi t / T))$, using $T = 1$ for Round 1 and $T = k$ for extension. The pitfall stops at Round 1's end and continues at zero through $k$. Counting time below $\eta/2$ is a diagnostic summary chosen in these notes rather than a Playbook rule, and it ignores how the final cooldown slope shapes validation error.</p>
         </details>
       </figure>
 
       <section class="prose" id="extend-more">
-        <p>Dragging Round 2 longer pushes the pitfall's low-rate tail toward 100%, because every added step runs after decay finishes. Linear extension shrinks its low-rate fraction while holding decay span fixed, whereas stretched cosine stays fixed at 50%. Notice, however, that share below $\eta/2$ only flags stalled tails and must be weighed against cooldown slope and shape (<a href="#fig-extend" class="figref" data-static-figref="1">Figure 7</a>).</p>
+        <p>Dragging Round 2 longer pushes the pitfall's low-rate tail toward 100%, because every added step runs after decay finishes. Linear extension shrinks its low-rate fraction while holding decay span fixed, whereas stretched cosine stays fixed at 50%. Notice, however, that share below $\eta/2$ only flags stalled tails and must be weighed against cooldown slope and shape (<a href="#fig-extend" class="figref" data-static-figref="1">Figure 6</a>).</p>
 
         <p data-src="1325-1352">The Playbook cites Chinchilla <cite data-ref="hoffmann2022"><span class="cit-num"><a href="#ref-hoffmann2022">[3]</a></span></cite> here and notes doubt over whether schedules transfer across run lengths. Instead of re-testing tuned Round-1 decay parameters on new lengths, Hoffmann et al. matched cosine duration strictly to each target run, confirming that overly long cycles degrade performance. That finding supports tuning cycle horizon per budget rather than copying schedules across horizons.</p>
 
         <h3 id="wsd">Trapezoidal schedules and reusable checkpoints</h3>
-        <p>Post-2023 language-model pretraining tested the Playbook's constant-then-decay hypothesis directly and offered a practical solution to its Round-2 dilemma. <cite data-ref="hagele2024">Hägele et al. (2024) <span class="cit-num"><a href="#ref-hagele2024">[4]</a></span></cite> show across decoder models from 33M to 8B parameters that holding a constant rate followed by a short final cooldown matches tuned cosine decay, especially with a $1 - \sqrt{u}$ decay shape over the last 10–20% of steps.</p>
-        <p>Under that warmup-stable-decay structure, you no longer restart from step zero when extending compute: save checkpoints just before cooldown begins and launch longer continuations directly off the stable plateau. Two caveats separate their results from the Playbook's speculation. First, effective cooldowns scale loosely with total length (down to 10–20% or a sufficient step count) rather than keeping Round-1's decay length strictly constant. Second, constant-phase rates sit near half the optimal cosine peak, so changing schedule family requires re-tuning the base learning rate.</p>
+        <p>Post-2023 language-model pretraining tested the Playbook's constant-then-decay hypothesis directly and offered a practical solution to its Round-2 dilemma. <cite data-ref="hagele2024">Hägele et al. (2024)&nbsp; <span class="cit-num"><a href="#ref-hagele2024">[4]</a></span></cite> evaluate decoder models from 33M to 8B parameters and find that holding a constant rate before a short cooldown matches tuned cosine decay. A $1 - \sqrt{u}$ decay shape over the final 10–20% of steps works particularly well.</p>
+        <p>Under that warmup-stable-decay structure, you no longer restart from step zero when extending compute: save checkpoints just before cooldown begins and launch longer continuations directly off the stable plateau. Two caveats separate their results from the Playbook's speculation. First, effective cooldowns scale loosely with total length (down to 10–20% or a sufficient step count) rather than keeping Round-1's decay length strictly constant. Second, constant-phase rates sit near half the optimal cosine peak, so changing schedule family requires re-tuning the base learning rate.<span class="sidenote">Practitioners switching from cosine decay to a constant-then-decay plateau often keep their cosine peak learning rate and wonder why training spikes. Cosine touches that peak only briefly, whereas a flat plateau needs roughly half the step size to keep gradient noise comparable.</span></p>
 
         <p data-src="1353-1362">Finally, you are not locked into two rounds. Mature pipelines with huge production runs sometimes sequence exponentially growing horizons across three or more rounds, using each step scale to prune risky ideas cheaply, though two rounds suffice for most applied tuning.</p>
       </section>
@@ -443,60 +440,70 @@
       <!-- ============================== In practice ============================== -->
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
-        <p>Choose your horizon workflow by whether extra compute keeps lowering validation loss, distinguishing Playbook steps from post-2023 practice.</p>
-        <ol class="practice-steps">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V5M4 20h16"/><path d="M7 16l3-5 3 2 4-7"/></svg></span>
-            <div>
-              <h3>Classify the workload from existing curves</h3>
-              <p>If validation error flattens well before step limits, treat training as not compute-bound; if curves still fall cleanly at the end, budget tuning in rounds (<a href="#regimes">Two kinds of workload</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 12h8"/></svg></span>
-            <div>
-              <h3>Hold one <code>max_train_steps</code> fixed inside every study</h3>
-              <p>Never tune step budget alongside other hyperparameters inside a sweep; pick one horizon for all trials, erring high when uncertain (<a href="#not-bound">Why budgets stay fixed</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg></span>
-            <div>
-              <h3>Seed the first budget from a constant-rate sweep</h3>
-              <p>Turn off augmentation and regularization, record steps for the fastest rate to fit training data, and shift the grid if that rate hits an edge (<a href="#sweep">Learning-rate sweep</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17h4l3-8 4 10 3-5h4"/></svg></span>
-            <div>
-              <h3>Track best-checkpoint fractions across rounds</h3>
-              <p>If winning checkpoints always appear inside the first 10%, cut steps; if they cluster in the final 25%, raise steps and re-tune the decay, revisiting budgets when noise rises (<a href="#refine">Best checkpoint fractions</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg></span>
-            <div>
-              <h3>Use short Round-1 sweeps when compute-bound</h3>
-              <p>Run 10% length for architecture and optimizer checks (or narrow $\mu$P proxies for width transfer), comparing trials after each finishes a short cooldown (<a href="#bound">Tuning in rounds</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17l6-10h5l5 10"/><path d="M4 20h16"/></svg></span>
-            <div>
-              <h3>Spend Round-2 growth at full learning rate</h3>
-              <p>Extend cosine horizons with the run, stretch trapezoidal plateaus while branching from pre-cooldown checkpoints (or consider Schedule-Free when horizon is open-ended), and never resume decayed tails at near-zero step size (<a href="#extend">Extending Round 2</a>).</p>
-            </div>
-          </li>
-        </ol>
+        <p>Work through these six steps whenever you set a step budget or expand training length, separating the Playbook's baseline rules from post-2023 practice:</p>
+        <ul class="practice-list">
+          <li><strong>Classify the workload from early curves.</strong> If validation error flattens well before step limits, treat training as not compute-bound. If curves still fall cleanly at the end, budget tuning in rounds (<a href="#regimes">Two kinds of workload</a>).</li>
+          <li><strong>Hold one <code>max_train_steps</code> fixed inside every study.</strong> Never tune step budget alongside other hyperparameters inside a sweep. Pick one horizon for all trials, erring high when uncertain (<a href="#not-bound">Why budgets stay fixed</a>).</li>
+          <li><strong>Seed the first budget from a constant-rate sweep.</strong> Turn off augmentation and regularization, record steps for the fastest rate to fit training data, and shift the grid if that rate hits an edge (<a href="#sweep">Learning-rate sweep</a>).</li>
+          <li><strong>Track best-checkpoint fractions across rounds.</strong> Cut steps if winning checkpoints always fall in the first 10%. Raise steps and re-tune decay if they cluster in the last 25%, revisiting budgets whenever gradient noise changes (<a href="#refine">Best checkpoint fractions</a>).</li>
+          <li><strong>Separate short-horizon screens from final schedules.</strong> Pair <cite data-ref="yang2022">$\mu$P&nbsp; <span class="cit-num"><a href="#ref-yang2022">[7]</a></span></cite> proxy widths with short Round-1 runs to screen architectures, compare trials after completing cooldown, and expect decay schedules not to transfer intact (<a href="#transfer">Round-1 transfer</a>).</li>
+          <li><strong>Spend Round-2 growth at high learning rate.</strong> Extend cosine horizons with the run, stretch trapezoidal plateaus while branching from pre-cooldown checkpoints (or use <cite data-ref="defazio2024">Schedule-Free&nbsp; <span class="cit-num"><a href="#ref-defazio2024">[1]</a></span></cite> for open horizons), and never resume decayed tails near zero (<a href="#extend">Extending Round 2</a>).</li>
+        </ul>
+
+        <h3>Choosing step budgets and schedules by workload</h3>
+        <p>How you set step limits and scale decay schedules depends on your compute ceiling and stage of tuning:</p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Situation</th>
+                <th scope="col">Budget rule</th>
+                <th scope="col">Schedule &amp; checkpointing</th>
+                <th scope="col">Adjustment trigger</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Not compute-bound (saturated)</th>
+                <td data-label="Budget rule">Seed from an unregularized constant-rate sweep, then fix one generous <code>max_train_steps</code> per study.</td>
+                <td data-label="Schedule &amp; checkpointing">Add linear or cosine decay once stable, saving dense checkpoints for retrospective selection.</td>
+                <td data-label="Adjustment trigger">Cut steps if all winners land in the first 10%, or raise steps after adding noise.</td>
+              </tr>
+              <tr>
+                <th scope="row">Compute-bound, Round 1 screening</th>
+                <td data-label="Budget rule">Run many short trials near 10% of production length, optionally on narrow $\mu$P proxy widths.</td>
+                <td data-label="Schedule &amp; checkpointing">Finish each short trial with a cooldown instead of comparing constant-rate stops mid-run.</td>
+                <td data-label="Adjustment trigger">Advance top architecture and optimizer choices, knowing schedules need re-tuning longer.</td>
+              </tr>
+              <tr>
+                <th scope="row">Compute-bound, scaling Round 2</th>
+                <td data-label="Budget rule">Commit target production length to top finalists, or step exponentially over 2 to 3 rounds.</td>
+                <td data-label="Schedule &amp; checkpointing">Match cosine span to Round 2, or stretch the constant plateau before a linear cooldown.</td>
+                <td data-label="Adjustment trigger">Check whether best steps crowd the final 25% or early warmup turns unstable (<a href="08-training-instabilities.html">Part 8</a>).</td>
+              </tr>
+              <tr>
+                <th scope="row">Open-ended or extendable pretraining</th>
+                <td data-label="Budget rule">Keep horizon uncoupled from the trajectory so runs can extend without restarting from zero.</td>
+                <td data-label="Schedule &amp; checkpointing">Use warmup-stable-decay with $1 - \sqrt{u}$ cooldowns <cite data-ref="hagele2024"><span class="cit-num"><a href="#ref-hagele2024">[4]</a></span></cite>, or Schedule-Free averaging <cite data-ref="defazio2024"><span class="cit-num"><a href="#ref-defazio2024">[1]</a></span></cite>.</td>
+                <td data-label="Adjustment trigger">Halve cosine peak rates when switching to a flat plateau, and archive pre-decay weights.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <!-- ============================== Where this fits ============================== -->
       <section class="prose" id="where">
         <h2>Where this fits</h2>
-        <p>Choosing the number of steps belongs to the part of the Playbook's workflow that reads training curves and adjusts the schedule, highlighted in the series map below.</p>
+        <p>Choosing the number of steps belongs in its own fork of the flowchart, separating fixed convergence budgets from compute-bound rounds and final long runs.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 7 on the tuning process flowchart</strong>
+            Trace the compute-bound vs. non-compute-bound branches and the final schedule extension.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=7">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="decide" data-default-node="d_final"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
@@ -526,8 +533,6 @@
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
   <script src="../../../assets/blog/js/core/runtime.js"></script>
   <script src="../js/figures/f8-1-sweep.js"></script>

@@ -1,0 +1,22 @@
+{
+  "id": "thinking-out-loud",
+  "standalone": true,
+  "noindex": true,
+  "title": "Thinking out loud",
+  "shortTitle": "Thinking out loud",
+  "author": "Josh Speagle",
+  "ownerName": "Josh Speagle",
+  "homeUrl": "https://joshspeagle.com",
+  "writingUrl": "https://joshspeagle.com/writing.html",
+  "writingLabel": "Writing",
+  "pages": [
+    {
+      "num": 0,
+      "file": "index.html",
+      "slug": "index.html",
+      "title": "Thinking out loud",
+      "short": "Thinking out loud",
+      "unnumbered": true
+    }
+  ]
+}

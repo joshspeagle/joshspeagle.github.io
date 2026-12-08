@@ -1,6 +1,6 @@
 /*
- * clock.js: one training run on two clocks, wall-clock time and training step (TP.clock), the model of
- * figure F11.1.
+ * clock.js: one training run on two clocks, wall-clock time and training step (TP.clock),
+ * backing Part 9's step-vs-timer figure.
  *
  * Compares progress by training step vs. wall-clock time (stepEvals() and timeEvals() with
  * b = 0 or omitted by default for the figure).

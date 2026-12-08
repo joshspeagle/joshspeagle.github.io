@@ -541,38 +541,13 @@
     pb.update();
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout and quantities ---------- */
 
   function readout(state) {
     var close = state.gap === 'close' ? 'With the options close together, a' : 'A';
     return close + 't a width of ' + fmt.decades(state.width) + ', ' + state.values + ' options and ' + state.trials + ' trials (' + state.n +
       ' per option), the design picks the truly best option in ' + fmt.pct(state.p) + ' of ' + CAL.repeats + ' repeats. Its best is ' +
       fmt.pct(state.pBest) + ', at ' + fmt.decades(state.bestWidth) + '.';
-  }
-
-  function table(state) {
-    var bestW = state.bestWidth, W = state.width;
-    var studies = state.studies.map(function (sd) {
-      return 'value ' + sd.j + ' at ' + fmt.lr(sd.bx) + ' (error ' + TP.fmt.byName('fixed4')(sd.by) + ')';
-    }).join(', ');
-    return {
-      columns: [
-        { key: 'w', label: 'Range width (decades)', format: fmt.width },
-        { key: 'p', label: 'Share of ' + CAL.repeats + ' repeated designs that pick the truly best value', format: fmt.pct },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: state.rows.map(function (r) {
-        var notes = [];
-        if (Math.abs(r.w - W) < 1e-9) notes.push('the reader\'s width');
-        if (Math.abs(r.w - bestW) < 1e-9) notes.push('the best width');
-        if (r.w < state.enters - 1e-9) notes.push('the truly best value\'s optimum lies outside the range');
-        return { w: r.w, p: r.p, note: notes.join('; ') };
-      }),
-      caption: 'The curve of panel (a) for ' + state.values + ' scientific values and ' + state.trials + ' trials' +
-        (state.gap === 'close' ? ', with the values closer together than the trial noise' : '') + '. The displayed design (seed ' +
-        state.seed + ') runs ' + state.n + ' trials per study over ' + fmt.lr(state.lo) + ' to ' + fmt.lr(state.hi) +
-        '. Each study\'s best trial: ' + studies + '. It picks value ' + state.pick + ', and the truly best value is value ' + state.truth + '.'
-    };
   }
 
   function quantities(state) {
@@ -630,7 +605,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

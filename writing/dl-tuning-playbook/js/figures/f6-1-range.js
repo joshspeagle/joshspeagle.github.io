@@ -12,21 +12,20 @@
  * every window, with its noise tied to k, so a move of either bound moves every trial continuously
  *.
  *
- * The panel: x log10 learning rate over CAL.domains.a.x, drawn as a linear axis in decades with
- * ticks named 10^k; y validation error over CAL.domains.a.y. The search range is a reader window
- * (two reader edges, the axis bar, no fill) with a handle on each edge and each bound named on the
- * x axis in the reader token. The three best trials are model-blue filled circles, marked as a set
- * by the bracket "3 best" on the x axis over their span; the other feasible trials are context grey;
- * infeasible trials are model-blue crosses at the top edge, counted in the panel header. The edge
- * zones are two context-grey ticks on the x axis, one labelled "edge zone, 10% (ours)" (phone "edge
- * zone"). With `landscape`, the lowest noise-free error at each learning rate (CAL.tables.envelope,
- * stopped at the divergence threshold) is a context-grey line labelled "lowest error, noise-free".
- *
- * The parameters: lo and hi (handles, transition), trials (segment in more, transition), landscape
- * (preset alone, cut), u-div (preset alone, cut) and the seed ("Draw again", cut). No parameter
- * leaves a ghost. Presets "show the whole curve" (key whole-curve) and "the instability variant"
- * (key instability) from CAL.presets.
- */
+   * The panel: x log10 learning rate over CAL.domains.a.x, drawn as a linear axis in decades with
+   * ticks named 10^k; y validation error over CAL.domains.a.y. The search range is a reader window
+   * (two reader edges, the axis bar, no fill) with a handle on each edge and each bound named on the
+   * x axis in the reader token. The three best trials are model-blue filled circles, marked as a set
+   * by the bracket "3 best" on the x axis over their span; the other feasible trials are context grey;
+   * infeasible trials are model-blue crosses at the top edge, counted in the panel header. The edge
+   * zones are two context-grey ticks on the x axis, one labelled "edge zone, 10%" (phone "edge
+   * zone"). With `landscape`, the lowest noise-free error at each learning rate (CAL.tables.envelope,
+   * stopped at the divergence threshold) is a context-grey line labelled "lowest error, noise-free".
+   *
+   * The parameters: lo and hi (handles, transition), trials (preset alone, transition), landscape
+   * (checkbox, cut), u-div (preset alone, cut) and the seed ("Draw again", cut). No parameter
+   * leaves a ghost. Presets "range too narrow", "range widened", "a stability limit", and "too few trials".
+   */
 (function () {
   'use strict';
   var TP = window.TP = window.TP || {};
@@ -318,8 +317,7 @@
        text. It stands where the placer admits its text, chosen on settle (settleLabels): just below
        the lowest of the three with its ticks turned up toward them, just above the highest with its
        ticks turned down, or on the x axis. On the axis alone, every position for the text lies
-       within 1 h of the three markers at the default, which sit about 2.5 h above the axis (the
-       report's work-order exception). */
+       lies within 1 h of the three markers at the default, which sit about 2.5 h above the axis. */
     if (s.nBest === '3') {
       var stand = bracketStand, anchor = { x0: s.bx0, x1: s.bx1 };
       if (stand === 'below') anchor.y = s.by;
@@ -398,10 +396,10 @@
     if (state && !curCtx.hold) settleLabels(pa);
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout, quantities ---------- */
 
   var WORDS = ['No', 'One', 'Two', 'All three'];
-  var NEAR = 0.03;   /* the site's yardstick for "near the best", used in the readout alone */
+  var NEAR = 0.03;   /* working yardstick for "near the best", used in the readout */
   function nearBest(state) {
     var S = studyOf({ lo: state.lo, hi: state.hi, trials: state.trials, uDiv: state.uDiv, seed: state.seed });
     var f = S.trials.filter(function (t) { return t.feasible; });
@@ -424,31 +422,6 @@
       out += ' ' + fmt.int(nx) + ' of ' + fmt.int(state.trials) + ' trials diverged, the lowest at a learning rate of ' + fmt.lr(firstX) + '.';
     }
     return out;
-  }
-
-  function table(state) {
-    var S = studyOf({ lo: state.lo, hi: state.hi, trials: state.trials, uDiv: state.uDiv, seed: state.seed }), rank = {};
-    S.best.forEach(function (t, k) { rank[t.i] = k + 1; });
-    return {
-      columns: [
-        { key: 'i', label: 'Trial', format: fmt.int },
-        { key: 'lr', label: 'Learning rate', format: fmt.lr },
-        { key: 'wd', label: 'Weight decay', format: fmt.lr },
-        { key: 'y', label: 'Validation error', format: function (v, r) { return r.feasible ? fmt.err(v) : 'diverged'; } },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: S.trials.map(function (t) {
-        var notes = [];
-        if (rank[t.i]) notes.push('best ' + rank[t.i] + ' of 3');
-        if (t.u > S.counts.upperEdge) notes.push('upper edge zone');
-        else if (t.u < S.counts.lowerEdge) notes.push('lower edge zone');
-        if (!t.feasible) notes.push('infeasible, a cross at the top edge');
-        return { i: t.i, lr: t.u, wd: t.v, y: t.y, feasible: t.feasible, note: notes.join('; ') };
-      }),
-      caption: 'The ' + fmt.int(state.trials) + ' trials of the study at seed ' + state.seed + ' in the learning-rate range from ' + fmt.lr(state.lo) +
-        ' to ' + fmt.lr(state.hi) + ', each with its learning rate, weight decay and validation error, and the edge zones below ' +
-        fmt.lr(S.counts.lowerEdge) + ' and above ' + fmt.lr(S.counts.upperEdge)
-    };
   }
 
   function quantities(state) {
@@ -494,7 +467,7 @@
         },
         'u-div': {
           type: 'number', default: uDivDefault(), domain: [uDivs[0], uDivs[1]], snap: uDivs,
-          change: 'cut', ghost: false, label: 'Divergence threshold of Toy S', control: 'none', format: fmt.lr
+          change: 'cut', ghost: false, label: 'Divergence threshold', control: 'none', format: fmt.lr
         }
       },
       seed: CAL.seed,
@@ -508,7 +481,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

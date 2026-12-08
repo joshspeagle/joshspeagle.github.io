@@ -2,7 +2,7 @@
    revised 2026-11 for post02. At 900 px and wider (a), (b) and (c) share one row and div.fig-side
    (the focus rule's update, the loss scale and its sliders) sits under them. From 640 to 899 px (a)
    takes the first row and (b) and (c) the second. In the phone layout the panels stack. The DOM
-   order stays (a), (b), (c), div.fig-side. The rule toggles and the presets were removed. */
+   order stays (a), (b), (c), div.fig-side. Presets were removed; the rule toggles stay in .fig-controls-more. */
 #fig-update-rules .fig-panels {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -246,16 +246,6 @@
         if (state) render(state);
       },
       readout: summary,
-      table: function (state) {
-        return {
-          columns: [{ key: 'hp', label: 'Hyperparameter' }, { key: 'role', label: 'Role' }, { key: 'also', label: 'Also acceptable' }],
-          rows: rowsOf(state.goal).map(function (r) {
-            var c = r.cells[state.goal];
-            return { hp: r.label, role: LABEL[c.role], also: c.accepted.map(function (x) { return LABEL[x]; }).join(', ') };
-          }),
-          caption: 'Roles under the goal “' + GOALS[state.goal].head + '”'
-        };
-      },
       quantities: function () { return Object.assign({}, CAL.quantities.model); },
       snapshot: function () { return { picks: JSON.parse(JSON.stringify(picks)), open: JSON.parse(JSON.stringify(open)) }; },
       restore: function (x) { if (x) { picks = x.picks || picks; open = x.open || {}; } },

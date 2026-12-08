@@ -12,14 +12,13 @@
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="../css/figures/fig-signature.css">
   <link rel="stylesheet" href="../css/figures/fig-warmup.css">
   <link rel="stylesheet" href="../css/figures/fig-clipping.css">
   <link rel="stylesheet" href="../css/pages/08-training-instabilities.css">
 </head>
 <body data-page="pages/08-training-instabilities.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#main">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 8 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#main">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 8 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
 
   <main id="main" class="page">
     <header class="post-header">
@@ -28,23 +27,32 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <span><a href="https://github.com/google-research/tuning_playbook#how-can-optimization-failures-be-debugged-and-mitigated" target="_blank" rel="noopener">Notes on the Playbook's section on optimization failures ↗</a></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#how-can-optimization-failures-be-debugged-and-mitigated" target="_blank" rel="noopener">Playbook &middot; Optimization failures ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
 
-    <p class="lede">Push the learning rate high enough and any network's training loss eventually spikes or turns into NaN. Usually that ceiling just marks the top of the useful window. Occasionally, however, a sweep's winning learning rate sits jammed against failing trials, signaling that the model could improve with larger steps if it survived them. Below I explain curvature limits for gradient and adaptive updates, show how to verify an unstable sweep, walk through warmup and gradient clipping, and finish with modern Transformer and low-precision safeguards.</p>
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=r_curves&amp;post=8">Training curves healthy?</a>
+        <a class="map-strip-step" href="flowchart.html?step=r_instab&amp;post=8">Fix instability</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=8">Open full flowchart →</a>
+    </nav>
 
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Distinguish harmless ceilings from blocked sweeps:</strong> Widen fixes only when winning rates crowd failing runs with rising loss curves above (<a href="#diagnosis">Identifying an unstable workload</a>).</li>
-        <li><strong>Trace step limits to loss curvature:</strong> Gradient descent overshoots past $2/\mu_{\max}$, while adaptive methods equilibrate the preconditioned Hessian (<a href="#mechanism">Why a step can be too large</a>).</li>
-        <li><strong>Use warmup for early transients:</strong> Ramp toward $10\times$ the unstable rate only as slowly as curvature relaxation demands (<a href="#warmup">Learning-rate warmup</a>).</li>
-        <li><strong>Clip outliers and harden architectures:</strong> Cap gradient spikes near the 90th percentile alongside Pre-LN, RMSNorm, QK-Norm, and z-loss (<a href="#clipping">Gradient clipping</a>).</li>
-      </ul>
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Only fix an instability when your best feasible trials press right up against diverged runs. Catch early spikes with per-step checks and linear learning-rate warmup, catch mid-run spikes with 90th-percentile gradient clipping, and reinforce modern architectures with Pre-LN RMSNorm, QK-Norm, z-loss, and <code>bf16</code> precision.</p>
     </aside>
+
+    <p class="lede">
+      Push the learning rate high enough and any network's training loss eventually shoots up or turns into <code>NaN</code>. Most of the time, that cliff sits safely past the bottom of your validation curve and costs you nothing. Now and then, though, a sweep's winning learning rate gets jammed right against failed runs, stranding faster convergence on the wrong side of the stability wall.
+    </p>
 
     <article class="post-body">
 
@@ -52,14 +60,14 @@
       <section class="prose" id="what">
         <h2>When an instability matters</h2>
 
-        <p>Wide learning-rate sweeps always have a breaking point where trials turn to NaN or shoot upward and stall. Why treat that failure as a bug rather than a natural bound? The Playbook states the test plainly:</p>
+        <p>Every wide learning-rate sweep hits a ceiling where trials crash or stall. Why treat that crash as a bug rather than a natural upper limit? The Playbook states the test directly:</p>
 
-        <blockquote class="pb-quote">
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#identifying-unstable-workloads" target="_blank" rel="noopener">on identifying unstable workloads ↗</a></span>
           <p>Any workload will become unstable if the learning rate is too large. Instability is only an issue when it forces us to use a learning rate that's too small.</p>
-          <cite><a href="https://github.com/google-research/tuning_playbook#identifying-unstable-workloads" target="_blank" rel="noopener">Deep Learning Tuning Playbook, "Identifying unstable workloads" ↗</a></cite>
         </blockquote>
 
-        <p>Seen that way, a <span data-concept="instability">training instability</span> narrows your usable learning-rate range (<a href="#fig-ceiling" class="figref" data-static-figref="1">Figure 1</a>). Healthy sweeps bend cleanly through a minimum and rise well before trials diverge. Unstable runs diverge <em>ahead</em> of that valley floor, stranding your best trial against a cliff while hiding faster convergence behind broken steps.</p>
+        <p>In that sense, a <dfn data-concept="instability">training instability</dfn> clips the upper half of your usable learning-rate window (<a href="#fig-ceiling" class="figref" data-static-figref="1">Figure 1</a>). Healthy sweeps bend cleanly through a valley floor well before trials blow up. Unstable runs diverge <em>before</em> reaching that minimum, stranding your best surviving trial at the breakdown edge while hiding faster training behind failed steps.</p>
 
         <figure class="schematic l-text" id="fig-ceiling" role="group" aria-labelledby="fig-ceiling-title"
                 data-playbook-img="assets/playbook/stride_instability.png"
@@ -94,26 +102,26 @@
               <text class="p08-accent-text" x="244" y="224" text-anchor="middle">rates lost to the instability</text>
             </svg>
           </div>
-          <p class="fig-caption">A sketch of a learning-rate sweep for an unstable workload. Trials diverge before reaching the minimum a stable curve would attain at higher step size, pinning the best feasible run at the breakdown boundary. Playbook Figure 4 (under "The Playbook's figure") shows one stride change in a WideResNet shifting the starred optimum from roughly 0.2 down to 0.01 as read from the plotted stars and log axis.</p>
+          <p class="fig-caption">A sketch of a learning-rate sweep for an unstable workload. Trials diverge before reaching the valley minimum that a stable curve would attain at larger step size, pinning the best feasible run at the breakdown boundary. Playbook Figure 4 (under "The Playbook's figure") shows one stride change in a WideResNet shifting the starred optimum from roughly 0.2 down to 0.01 as read from the plotted stars and log axis.</p>
         </figure>
 
-        <p><em>When</em> a run fails selects the remedy. The Playbook distinguishes two <span data-concept="instability-types">instability classes</span>:</p>
+        <p><em>When</em> a run fails picks the right remedy. The Playbook separates <dfn data-concept="instability-types">two classes of instability</dfn>:</p>
         <ul>
-          <li><strong>Early instability</strong> happens at initialization or in the first part of training. The loss spikes within the first few steps, and the run either diverges or recovers and then trains slowly.</li>
-          <li><strong>Mid-training instability</strong> is a sudden blow-up in the middle of training, which the Playbook associates with outlier gradient norms.</li>
+          <li><strong>Early instability</strong> strikes at initialization or within the first few steps. The loss spikes right away, and the run either crashes or recovers slowly at poor quality.</li>
+          <li><strong>Mid-training instability</strong> is a sudden blow-up deep into a calm run, which the Playbook links to outlier gradient norms.</li>
         </ul>
-        <p>Post-2023 Transformer runs also highlight a third, slower divergence later in training from unbounded logit growth, discussed alongside architectural defenses in <a href="#modern-stabilizers">Stabilizing large transformers and low precision</a>. The Playbook targets the first two patterns; before examining its fixes, <a href="#fig-overshoot" class="figref" data-static-figref="1">Figure 2</a> shows why a downhill gradient step can diverge.</p>
+        <p>Large post-2023 Transformer runs also encounter a slower late-stage divergence from unbounded logit growth, which I cover alongside architectural defenses in <a href="#modern-stabilizers">Stabilizing large transformers and low precision</a>. Before applying the Playbook's fixes, <a href="#fig-overshoot" class="figref" data-static-figref="1">Figure 2</a> shows why a downhill gradient step can overshoot and diverge.</p>
       </section>
 
       <!-- ============================== WHY A STEP CAN BE TOO LARGE ============================== -->
       <section class="prose" id="mechanism">
         <h2>Why a step can be too large</h2>
 
-        <p>How can a step pointing straight downhill raise the loss? A one-dimensional quadratic captures the exact geometry. Take $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$, where $\theta$ is one parameter and $\mu$ is its curvature. Since the gradient is $\mu\theta$, one gradient step at rate $\eta$ maps</p>
+        <p>How can stepping straight down the gradient raise the loss? A one-dimensional quadratic gives the exact mechanism. Take $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$, where $\theta$ is one weight and $\mu$ is its curvature. Since the gradient is $\mu\theta$, one gradient step at rate $\eta$ maps</p>
 
         <p>$$\theta_{t+1} = \theta_t - \eta \mu \theta_t = (1 - \eta \mu)\,\theta_t .$$</p>
 
-        <p>Every update scales the offset by $1 - \eta \mu$, whose sign and size dictate convergence (<a href="#fig-overshoot" class="figref" data-static-figref="1">Figure 2</a>). When $\eta \mu &lt; 1$, $\theta$ steps monotonically toward zero. Between $1 &lt; \eta \mu &lt; 2$, steps hop across zero yet still decay. Past $\eta \mu &gt; 2$, magnitude exceeds one and oscillations grow exponentially. Thus the curvature limit is $2/\mu$: steeper valleys permit smaller steps.</p>
+        <p>Each update scales the offset from zero by $1 - \eta \mu$, whose sign and size govern convergence (<a href="#fig-overshoot" class="figref" data-static-figref="1">Figure 2</a>). When $\eta \mu &lt; 1$, $\theta$ steps monotonically toward zero. Between $1 &lt; \eta \mu &lt; 2$, iterates bounce across zero yet keep shrinking. Past $\eta \mu &gt; 2$, the multiplier's magnitude exceeds one and oscillations explode exponentially, setting the exact curvature limit at $2/\mu$.</p>
 
         <figure class="fig l-wide" id="fig-overshoot" role="group" aria-labelledby="fig-overshoot-title">
           <figcaption class="fig-head">
@@ -121,35 +129,35 @@
             <span class="fig-title" id="fig-overshoot-title">Gradient descent on a quadratic overshoots past 2/μ</span>
             <span class="chip toy">Interactive toy model</span>
           </figcaption>
-          <p class="fig-task">Drag the learning rate past the 2/μ mark under the slider, then switch to the smaller curvature at the same rate.</p>
+          <p class="fig-task">Drag Learning rate η past the 2/μ mark under the slider, then switch Curvature to μ = 2 at the same rate.</p>
           <div class="fig-tutorial" data-figure="fig-overshoot">
-            <div class="fig-tut-step-data" data-label="Smooth descent" data-params="{&quot;eta&quot;:0.2,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.2$ and $\mu = 4$, $\eta \mu = 0.8$. Each step keeps 20% of the distance to the minimum, so the weight reaches the minimum from one side in a few steps, and panel (b) shows $\theta$ approaching zero without changing sign.</div>
-            <div class="fig-tut-step-data" data-label="Zigzag that settles" data-params="{&quot;eta&quot;:0.4,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.4$, $\eta \mu = 1.6$ and the factor is $-0.6$. The weight crosses the minimum on every step, and panel (b) alternates in sign while the swings shrink. Training still converges, more slowly than at $\eta = 0.2$.</div>
-            <div class="fig-tut-step-data" data-label="Past the limit" data-params="{&quot;eta&quot;:0.55,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.55$, past $2/\mu = 0.5$, the factor is $-1.2$. Each swing is 20% larger than the last, and the weight leaves the frame within a few steps. On a real network the loss shoots up and turns into NaN.</div>
-            <div class="fig-tut-step-data" data-label="Same step, smaller curvature" data-params="{&quot;eta&quot;:0.55,&quot;bowl&quot;:&quot;wide&quot;}">The same $\eta = 0.55$ at $\mu = 2$ gives $\eta \mu = 1.1$, and the weight settles almost at once. The learning rate that failed is safe on a flatter loss, because the limit $2/\mu$ is now 1.0.</div>
+            <div class="fig-tut-step-data" data-label="Smooth descent" data-params="{&quot;eta&quot;:0.2,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.2$ and $\mu = 4$, $\eta \mu = 0.8$. Each step keeps 20% of the distance to zero, so the weight settles from one side and panel (b) never changes sign.</div>
+            <div class="fig-tut-step-data" data-label="Zigzag that settles" data-params="{&quot;eta&quot;:0.4,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.4$, $\eta \mu = 1.6$ and the step multiplier is $-0.6$. The weight hops across zero every step in panel (b) while the swings shrink, converging more slowly than at $\eta = 0.2$.</div>
+            <div class="fig-tut-step-data" data-label="Past the limit" data-params="{&quot;eta&quot;:0.55,&quot;bowl&quot;:&quot;narrow&quot;}">At $\eta = 0.55$, past $2/\mu = 0.5$, the multiplier is $-1.2$. Each swing grows by 20% and leaves the frame by step 3, the same overshoot that sends real training losses into <code>NaN</code>.</div>
+            <div class="fig-tut-step-data" data-label="Same step, smaller curvature" data-params="{&quot;eta&quot;:0.55,&quot;bowl&quot;:&quot;wide&quot;}">Keeping $\eta = 0.55$ while switching to $\mu = 2$ drops $\eta \mu$ to $1.1$, so the weight settles almost immediately. That same rate is safe on a flatter surface because $2/\mu$ is now 1.00 (beyond the slider's 0.75 range).</div>
           </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-          <p class="fig-caption">Gradient descent from $\theta = -2$ on $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$. Panel (a) shows the iterates on the loss, joined in order, and panel (b) shows the weight at each step. The figure loads at curvature $\mu = 4$, where the limit is $2/\mu = 0.5$, and $\eta = 0.2$. Nothing here is random or fitted, since the weights follow $\theta_{t+1} = (1 - \eta \mu)\theta_t$ exactly.</p>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): On $\ell(\theta) = \tfrac{1}{2}\mu\theta^2$ from $\theta_0 = -2$ at the default $\mu = 4$ and $\eta = 0.2$, each step multiplies $\theta$ by $0.2$ and converges monotonically. Above $2/\mu = 0.5$ (such as $\eta = 0.55$), oscillations grow by $-1.2\times$ per step and leave the frame at step 3, whereas switching to $\mu = 2$ ($2/\mu = 1.0$) converges cleanly at $\eta = 0.55$.</p></noscript>
+          <p class="fig-caption">Gradient descent from $\theta = -2$ on $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$. Panel (a) shows iterates on the loss bowl and panel (b) tracks weight $\theta$ by step. The figure loads at curvature $\mu = 4$ ($2/\mu = 0.5$) and $\eta = 0.2$, following $\theta_{t+1} = (1 - \eta \mu)\theta_t$ with zero noise or fitting. Switching to $\mu = 2$ raises $2/\mu$ to $1.00$ (past the slider's 0.75 maximum, as shown in panel (a)'s header).</p>
           <details class="fig-model"><summary>How this toy works</summary>
-            <p>The loss is $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$ with $\mu = 4$ or $\mu = 2$, and the update is plain gradient descent with no momentum and no noise, so $\theta_t = (1 - \eta \mu)^t \theta_0$ with $\theta_0 = -2$. The run is shown for 12 steps. Iterates with $|\theta| &gt; 3.2$ leave the frame, and panel (b) marks the first of them with a cross on the edge.</p>
+            <p>The loss is $\ell(\theta) = \tfrac{1}{2} \mu \theta^2$ with $\mu = 4$ or $\mu = 2$, updated for 12 steps by exact plain gradient descent $\theta_t = (1 - \eta \mu)^t \theta_0$ from $\theta_0 = -2$ without momentum or noise. Iterates with $|\theta| &gt; 3.2$ leave the frame, and panel (b) marks the first exit on the edge with a cross.</p>
           </details>
         </figure>
 
-        <p>A real network's loss has millions of directions rather than one, and each has its own curvature. These curvatures are the eigenvalues of the loss's Hessian (the matrix of second derivatives), and the largest of them is called the <span data-concept="sharpness">sharpness</span>, $\mu_{\max}$. Near a minimum the loss is close to a quadratic, so gradient descent acts on each eigen-direction separately and the most curved direction is the first to fail. On a quadratic, gradient descent therefore diverges once $\eta &gt; 2/\mu_{\max}$ <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>, and I will call $2/\mu_{\max}$ the <span data-concept="stability-limit">stability limit</span>.</p>
+        <p>A real network's loss has millions of parameter directions rather than one, and each direction has its own curvature. Those curvatures are the eigenvalues of the loss's Hessian matrix, and the largest eigenvalue is the <span data-concept="sharpness">sharpness</span>, $\mu_{\max}$. Near a minimum, gradient descent updates each eigendirection independently, so the steepest direction breaks first once $\eta &gt; 2/\mu_{\max}$ <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>. I'll call $2/\mu_{\max}$ the <dfn data-concept="stability-limit">stability limit</dfn>.<span class="sidenote">People often blame the optimizer when a job blows up at step 5, even though the real culprit is usually one unnormalized layer or hot initialization inflating $\mu_{\max}$. Fixing that local curvature spike almost always buys far more headroom than swapping optimizers.</span></p>
 
         <details class="math-aside"><summary>Why the most curved direction sets the limit</summary>
-          <p>Near a minimum $\theta^\star$, expand $\ell(\theta) \approx \ell(\theta^\star) + \tfrac{1}{2}(\theta - \theta^\star)^\top H (\theta - \theta^\star)$ with Hessian $H$. Writing $\theta - \theta^\star = \sum_i a_i v_i$ in eigenvectors $v_i$ with eigenvalues $\mu_i$, gradient descent updates $a_i \mapsto (1 - \eta\mu_i)\, a_i$ independently. Stability requires $|1 - \eta\mu_i| &lt; 1$ across all $i$, yielding $\eta &lt; 2/\mu_{\max}$.</p>
-          <p>Momentum shifts the constant 2 by an order-one factor <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>. For adaptive optimizers such as Adam and RMSProp, <cite data-ref="cohen2022">Cohen et al. (2022) <span class="cit-num"><a href="#ref-cohen2022">[3]</a></span></cite> prove an analogous mechanism, Adaptive Edge of Stability: rather than bare Hessian curvature alone (cf. Gilmer et al.'s empirical fit <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>), training equilibrates the maximum eigenvalue of the <em>preconditioned</em> Hessian, letting adaptive methods enter steeper loss valleys by adapting the preconditioner. Treat $2/\mu_{\max}$ as setting the characteristic scale rather than an exact optimizer boundary.</p>
+          <p>Near a minimum $\theta^\star$, expand $\ell(\theta) \approx \ell(\theta^\star) + \tfrac{1}{2}(\theta - \theta^\star)^\top H (\theta - \theta^\star)$ with Hessian $H$. Writing $\theta - \theta^\star = \sum_i a_i v_i$ in eigenvectors $v_i$ with eigenvalues $\mu_i$, gradient descent updates $a_i \mapsto (1 - \eta\mu_i)\, a_i$ independently. Stability requires $|1 - \eta\mu_i| &lt; 1$ across all $i$, so $\eta &lt; 2/\mu_{\max}$.</p>
+          <p>Momentum shifts the factor of 2 by an order-one constant <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>. For adaptive optimizers like Adam and RMSProp, <cite data-ref="cohen2022">Cohen et al. (2022) <span class="cit-num"><a href="#ref-cohen2022">[3]</a></span></cite> prove an Adaptive Edge of Stability mechanism rather than bare Hessian curvature alone (cf. Gilmer et al.'s empirical correlation <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>). Adaptive training equilibrates the top eigenvalue of the <em>preconditioned</em> Hessian, letting Adam enter steeper valleys by scaling coordinates. Even there, $2/\mu_{\max}$ sets the characteristic scale of breakdown.</p>
         </details>
 
-        <p>Curvature also evolves over training, connecting two key findings to the Playbook's practice. Under full-batch gradient descent, sharpness rises until it settles near $2/\eta$, hovering at this <em>edge of stability</em> with minor upward blips as loss continues falling <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>. Conversely, models initialized in steep terrain diverge unless optimization nudges weights toward regions with $\mu_{\max} &lt; 2/\eta$ <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>. A gradual learning-rate ramp guides weights into flatter basins safely (<a href="#why-warmup">explored in the warmup section</a>), though first you must diagnose whether a sweep hits an instability ceiling.</p>
+        <p>Sharpness also evolves as weights move, tying two empirical results directly to the Playbook's recipes. Under full-batch gradient descent, sharpness rises until it hovers near $2/\eta$, training stably along this <em>edge of stability</em> with small upward blips <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>. Conversely, models initialized in steep terrain diverge unless optimization guides weights into flatter regions where $\mu_{\max} &lt; 2/\eta$ <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>. A gradual learning-rate ramp relaxes curvature safely (<a href="#why-warmup">Why a ramp works and a step does not</a>), once you confirm a sweep actually hit a stability wall.</p>
       </section>
 
       <!-- ============================== IDENTIFYING AN UNSTABLE WORKLOAD ============================== -->
       <section class="prose" id="diagnosis">
         <h2>Identifying an unstable workload</h2>
 
-        <p>To check whether a sweep's winning learning rate reflects a true optimum or a stability cliff, start with existing curves. If top feasible runs press right against infeasible trials (NaNs or "uncharacteristically high values of the loss") whose loss jumps mid-run, the workload is unstable and stabilization should unlock faster convergence. <a href="#fig-identify" class="figref" data-static-figref="1">Figure 3</a> diagrams the diagnostic plus two supporting measurements: single-step early evaluation and unclipped gradient-norm logging.</p>
+        <p>Before changing your schedule, check whether a sweep's winning learning rate reflects a true optimum or a stability cliff. Look at existing sweep curves first (<dfn data-concept="instability-diagnosis">identifying an unstable workload</dfn>). If the top surviving trials sit right at the <dfn data-concept="feasible-region">edge of the feasible learning rates</dfn> (next to <code>NaN</code>s or uncharacteristically bad losses) and runs above them show rising loss curves, fixing the instability should unlock faster convergence. <a href="#fig-identify" class="figref" data-static-figref="1">Figure 3</a> lays out that check plus single-step early logs and unclipped <dfn data-concept="gradient-norm">gradient norm</dfn> tracking.</p>
 
         <figure class="schematic l-text" id="fig-identify" role="group" aria-labelledby="fig-identify-title"
                 data-playbook-img="assets/playbook/loss_model_with_instability.png"
@@ -163,268 +171,244 @@
           <ol class="p08-steps">
             <li>
               <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4" cy="17" r="1.6"/><circle cx="8" cy="13" r="1.6"/><circle cx="12" cy="10" r="1.6"/><circle cx="16" cy="11" r="1.6"/><path d="M18 4l4 4M22 4l-4 4"/></svg></span>
-              <div class="p08-step-body"><strong>Sweep the learning rate.</strong> Run a learning-rate sweep and find the best learning rate, $\text{lr}^*$.</div>
+              <div class="p08-step-body"><strong>Sweep the learning rate.</strong> Run a learning-rate sweep and find the best surviving learning rate, $\text{lr}^*$.</div>
             </li>
             <li>
               <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20V4M3 20h18"/><path d="M5 7c3 6 6 8 8 8s3-4 4-7 2 6 4 6"/></svg></span>
-              <div class="p08-step-body"><strong>Plot the runs just above it.</strong> Plot the training loss curves for learning rates just above $\text{lr}^*$.</div>
+              <div class="p08-step-body"><strong>Plot the runs just above it.</strong> Plot the training loss curves for learning rates immediately above $\text{lr}^*$.</div>
             </li>
             <li>
               <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21"/></svg></span>
-              <div class="p08-step-body"><strong>Look for loss going up.</strong> If those curves show the loss rising during periods of training, fixing the instability will likely result in better training. A training run at 5 or 10 times $\text{lr}^*$ that shows a sudden rise after a steady decline confirms it.</div>
+              <div class="p08-step-body"><strong>Look for loss going up.</strong> Rising loss curves signal a stability ceiling, and a sudden jump after smooth decline at $5\times$ or $10\times$ $\text{lr}^*$ confirms it.</div>
             </li>
           </ol>
           <div class="p08-side">
             <div class="p08-side-card">
               <span class="p08-step-icon p08-small" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h3l2-6 3 12 3-9 2 5h7"/></svg></span>
-              <div><strong>Evaluate every step early on.</strong> Some models are unstable for a few steps and then recover, which ordinary evaluation schedules miss. Train about 500 steps at $2\times$ the current best rate and evaluate the loss at every step.</div>
+              <div><strong>Evaluate every step early on.</strong> Models that spike for a few steps and recover disappear under coarse logging. Train ~500 steps at $2\times$ $\text{lr}^*$ while evaluating every step.</div>
             </div>
             <div class="p08-side-card">
               <span class="p08-step-icon p08-small" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20v-6M9 20v-4M13 20V5M17 20v-3"/></svg></span>
-              <div><strong>Log the gradient norm.</strong> Record the L2 norm of the full loss gradient during training. Outlier values can cause spurious instability mid-run, and the log sets your clipping threshold.</div>
+              <div><strong>Log the gradient norm.</strong> Record the unclipped L2 norm of the full gradient during training. Outlier norms expose mid-run spikes and set your clipping threshold.</div>
             </div>
           </div>
-          <p class="fig-caption">The Playbook's procedure for identifying stability problems, from its sections on identifying unstable workloads and on when to apply warmup, with the wording kept close to the original. The Playbook's Figure 7b shows the confirming check on a real model.</p>
+          <p class="fig-caption">The Playbook's diagnostic procedure for stability problems, combining its sections on identifying unstable workloads and deciding when to apply warmup. Playbook Figure 7b (under "The Playbook's figure") shows the confirming mid-run rise on a real model.</p>
         </figure>
 
-        <p><a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a> traces this diagnostic on a simulated sweep. Thirteen constant learning rates reproduce Playbook Figure 7a's signature: $\text{lr}^* =$ <span data-num="fig-signature:default:best-lr">0.0281</span> is the highest surviving rate before all <span data-num="fig-signature:default:diverged-count">5</span> faster trials blow up. Panel (b) compares periodic logs every <span data-num="fig-signature:model:eval-every">100</span> steps against every-step logs at $\text{lr}^*$. Loss spikes to <span data-num="fig-signature:default:peak">9.57</span> times initialization at step <span data-num="fig-signature:default:peak-step">14</span> and recovers by step 100, proving invisible without per-step early checks.</p>
+        <p><a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a> walks through this check on a simulated 13-rate sweep. Just like Playbook Figure 7a, $\text{lr}^* =$ <span data-num="fig-signature:default:best-lr">0.0281</span> is the highest surviving rate before all <span data-num="fig-signature:default:diverged-count">5</span> faster trials blow up. Panel (b) compares periodic logs every <span data-num="fig-signature:model:eval-every">100</span> steps against every-step logging at $\text{lr}^*$: loss spikes to <span data-num="fig-signature:default:peak">9.57</span> times initialization at step <span data-num="fig-signature:default:peak-step">14</span> and recovers before step 100, staying completely invisible without per-step early checks.</p>
 
         <figure class="fig l-wide" id="fig-signature" role="group" aria-labelledby="fig-signature-title"
                 data-playbook-img="assets/playbook/axis_model_with_instability.png"
                 data-playbook-img2="assets/playbook/more_frequent_evals.png"
-                data-playbook-alt2="Playbook Figure 5: training loss of two models evaluated every 1,000 steps and every step for the first 100 steps."
+                data-playbook-alt1="Playbook Figure 7a: hyperparameter axis plot showing feasible trials falling monotonically down to the starred best rate right next to four infeasible red crosses."
+                data-playbook-alt2="Playbook Figure 5: training loss of two WideResNet models evaluated every 1,000 steps (looking calm) versus every step for the first 100 steps (exposing a large early spike in the stride (1, 1) model)."
                 data-playbook-src="1836-1901"
-                data-playbook-caption="Left, Playbook Figure 7a: a hyperparameter axis plot for a model with training instability. The best trial (star) is at the edge of the infeasible trials (crosses), which either produce NaNs or uncharacteristically high loss. Right, Playbook Figure 5: two models with different convolution strides. Evaluated every 1,000 steps (left half) both look normal. Evaluated every step for the first 100 steps (right half), the stride (1, 1) model's loss jumps to roughly 100 within the first few steps and then recovers.">
+                data-playbook-caption="Left, Playbook Figure 7a: a hyperparameter axis plot for an unstable model where the best trial (star) sits right beside infeasible trials (crosses). Right, Playbook Figure 5: two models with different convolution strides look calm when evaluated every 1,000 steps (left panel), whereas every-step logging over the first 100 steps (right panel) reveals the stride (1, 1) model spiking near 100 before recovering.">
           <figcaption class="fig-head">
             <span class="fig-num" data-static-fignum="1">Figure 4</span>
             <span class="fig-title" id="fig-signature-title">The best rate sits at the edge of the diverging rates</span>
             <span class="chip toy">Interactive toy model</span>
           </figcaption>
-          <p class="fig-task">Drag the learning-rate handle along panel (a), or press a trial, and compare the two evaluation schedules in panel (b).</p>
+          <p class="fig-task">Drag the teal learning-rate handle along panel (a), click any trial, or pick a preset above to compare every-step and every-100-step logs in panel (b).</p>
           <div class="fig-tutorial" data-figure="fig-signature">
-            <div class="fig-tut-step-data" data-label="The best trial" data-params="{&quot;rate&quot;:0.028117066259517452}">Panel (a) is the sweep. The ringed trial at 0.0281 has the lowest loss, and every grid rate above it is a cross on the top edge. Panel (b) shows that this run's loss spikes about tenfold around step 14, between the evaluation at step 0 and the one at step 100.</div>
-            <div class="fig-tut-step-data" data-label="Twice the best rate" data-preset="2x">The Playbook's every-step check runs at twice the best rate. Here that run, at 0.0562, diverges at step 5, long before any ordinary evaluation, so the cross in panel (b) sits at the top edge near the start.</div>
-            <div class="fig-tut-step-data" data-label="Ten times the best rate" data-preset="10x">At ten times the best rate the run diverges at step 3. The toy has early instability and no other kind, so the failures above the best rate all happen in the first few steps. In the Playbook's Figure 7b the rise comes at step 10,000 instead.</div>
-            <div class="fig-tut-step-data" data-label="A rate that is too small" data-params="{&quot;rate&quot;:0.0028117066259517455}">At a tenth of the best rate the loss falls smoothly with no spike, and the two evaluation schedules agree. The run is stable but slow, and its best loss is about ten times the best trial's.</div>
+            <div class="fig-tut-step-data" data-label="The best trial" data-params="{&quot;rate&quot;:0.028117066259517452}">Panel (a) shows the 13-trial sweep. The ringed trial at 0.0281 has the lowest loss, and every rate above it is a cross on the top edge. Panel (b) reveals a ~10× spike around step 14 between step 0 and the first periodic check at step 100.</div>
+            <div class="fig-tut-step-data" data-label="Twice the best rate" data-preset="2x">The Playbook's per-step check runs at twice the best rate. At 0.0562 the run diverges at step 5, long before ordinary logs run, placing the cross on panel (b)'s top edge near step 5.</div>
+            <div class="fig-tut-step-data" data-label="Ten times the best rate" data-preset="10x">At ten times the best rate (0.281) the run blows up at step 3. Since this toy models early instability only, failures above 0.0281 all strike within the first few steps rather than mid-run as in Playbook Figure 7b.</div>
+            <div class="fig-tut-step-data" data-label="A rate that is too small" data-params="{&quot;rate&quot;:0.0028117066259517455}">At one-tenth the best rate (0.00281), the loss falls smoothly with no spike and both evaluation schedules match. Training stays stable yet finishes roughly ten times worse in best loss than 0.0281.</div>
           </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-          <p class="fig-caption">A sweep of <span data-num="fig-signature:model:grid-size">13</span> constant learning rates in a toy model, each trained for <span data-num="fig-signature:model:steps">20,000</span> steps. Panel (a) plots each trial's best training loss against its learning rate. The <span data-num="fig-signature:default:diverged-count">5</span> rates above the best one diverge, and the bracket on the axis marks the gap between the best feasible rate and the first diverging one, which brackets the <span data-concept="unstable-base-lr">unstable base learning rate</span> (about <span data-num="fig-signature:model:refined-unstable-lr">0.032</span>). Panel (b) plots the loss relative to its starting value at the selected rate, every step and every <span data-num="fig-signature:model:eval-every">100</span> steps. The curves come from a toy model (see "How this toy works") with no trained network behind them.</p>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Across 13 constant learning rates over 20,000 steps, 0.0281 is the best surviving rate while all 5 higher rates diverge by step 5. At 0.0281 the expected loss spikes to 9.57 times start at step 14 and recovers by step 100, so logs every 100 steps miss the spike.</p></noscript>
+          <p class="fig-caption">A sweep of <span data-num="fig-signature:model:grid-size">13</span> constant learning rates in a toy model trained for <span data-num="fig-signature:model:steps">20,000</span> steps. Panel (a) plots each trial's best training loss against learning rate. All <span data-num="fig-signature:default:diverged-count">5</span> faster trials diverge, and the axis bracket marks the interval containing the <span data-concept="unstable-base-lr">unstable base learning rate</span> (near <span data-num="fig-signature:model:refined-unstable-lr">0.032</span>). Panel (b) compares every-step and every-<span data-num="fig-signature:model:eval-every">100</span>-step logs relative to start. The curves come from a toy model (see "How this toy works") with no trained network behind them.</p>
           <details class="fig-model"><summary>How this toy works</summary>
-            <p>The toy tracks the expected loss of stochastic gradient descent on a quadratic with seven fixed curvatures and one sharp direction. The sharp direction's curvature starts high and relaxes toward a target set by the learning rate, $\mu^\star(\eta) = \min(\mu_0, \max(\mu_\infty, 2k/\eta))$, so a run that survives its first steps at a high rate is pushed into a flatter region. This rule is mine, simplified from the picture in Gilmer et al. (2021) and Cohen et al. (2021). A run counts as diverged when its loss exceeds <span data-num="fig-signature:model:diverge-at">100</span> times its start. The plotted losses carry multiplicative log-normal noise ($\sigma =$ <span data-num="fig-signature:model:noise-sigma">0.05</span>, seed <span data-num="fig-signature:model:noise-seed">1</span>) so that the two evaluation schedules look like logged curves. The readout and the table use the loss beneath the noise.</p>
+            <p>The toy tracks expected SGD loss on a quadratic with seven fixed curvatures and one sharp direction. The sharp curvature starts high and relaxes toward $\mu^\star(\eta) = \min(\mu_0, \max(\mu_\infty, 2k/\eta))$, so surviving early steps pushes weights into flatter terrain. I built this simplified rule after Gilmer et al. (2021) and Cohen et al. (2021). Runs diverge when loss exceeds <span data-num="fig-signature:model:diverge-at">100</span> times start. Plotted curves add multiplicative log-normal noise ($\sigma =$ <span data-num="fig-signature:model:noise-sigma">0.05</span>, seed <span data-num="fig-signature:model:noise-seed">1</span>) to resemble real training logs, while the readout reports the expected loss beneath the noise.</p>
           </details>
         </figure>
 
-        <p>The Playbook names that breakdown boundary the <code>unstable_base_learning_rate</code>. Because the warmup recipe below scales upward from this rate, bracketing it between the highest surviving trial and lowest diverging trial (<a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>) provides a reliable anchor.</p>
+        <p>The Playbook names that breakdown boundary <dfn data-concept="unstable-base-lr"><code>unstable_base_learning_rate</code></dfn>. Bracketing it between the highest surviving trial and lowest diverging trial (<a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>) gives a clean anchor for the warmup recipe below.</p>
       </section>
 
       <!-- ============================== WHAT TO TRY ============================== -->
       <section class="prose" id="fixes">
         <h2>What to try</h2>
 
-        <p>Faced with divergence, cutting the learning rate is tempting. Yet the Playbook demotes lower rates to a "last resort" because they slow every well-behaved step to survive brief early curvature or rare outlier batches. <a href="#fig-fixes" class="figref" data-static-figref="1">Figure 5</a> gathers the full <a href="https://github.com/google-research/tuning_playbook#potential-fixes-for-common-instability-patterns" target="_blank" rel="noopener">Playbook repair hierarchy</a>.</p>
+        <p>When a job crashes, cutting the learning rate feels like the obvious fix. Yet the Playbook demotes smaller step sizes to a "last resort" because they slow down every quiet step just to survive brief initial curvature or rare outlier batches. Instead, work through <dfn data-concept="fix-order">the Playbook's repair hierarchy</dfn>:</p>
 
-        <figure class="schematic l-wide" id="fig-fixes" role="group" aria-labelledby="fig-fixes-title">
-          <figcaption class="fig-head">
-            <span class="fig-num" data-static-fignum="1">Figure 5</span>
-            <span class="fig-title" id="fig-fixes-title">The Playbook's potential fixes for instability</span>
-            <span class="chip">Playbook procedure</span>
-          </figcaption>
-          <div class="p08-fixes">
-            <div class="p08-fix">
-              <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20L12 7h9"/><path d="M3 20h18" class="faint"/></svg></span><strong>Learning-rate warmup</strong></div>
-              <p>Ramp the learning rate up from zero at the start of training.</p>
-              <span class="p08-tag">Best for early instability</span>
-            </div>
-            <div class="p08-fix">
-              <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 9h20"/><path d="M3 18l3-5 3 3 3-7 3 6 3-2 3 5" class="faint"/><path d="M12 9V4"/></svg></span><strong>Gradient clipping</strong></div>
-              <p>Rescale any gradient whose norm exceeds a threshold. It may fix some bad initializations that warmup cannot.</p>
-              <span class="p08-tag">Early and mid-training</span>
-            </div>
-            <div class="p08-fix">
-              <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></span><strong>A new optimizer</strong></div>
-              <p>"Sometimes Adam can handle instabilities that Momentum can't." The Playbook calls this an active area of research.</p>
-              <span class="p08-tag">When the first two fall short</span>
-            </div>
-            <div class="p08-fix p08-fix-wide">
-              <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="17" width="16" height="4" rx="1"/></svg></span><strong>Standard architecture and initialization</strong></div>
-              <p>Add residual connections and normalization if the model lacks them, and initialize residual branches to zero (for example ReZero <cite data-ref="bachlechner2020"><span class="cit-num"><a href="#ref-bachlechner2020">[1]</a></span></cite>). Put the normalization inside the residual branch:</p>
-              <div class="p08-norm">
-                <span class="p08-norm-ok"><span class="p08-mark" aria-hidden="true">✓</span><code>x + f(Norm(x))</code></span>
-                <span class="p08-norm-bad"><span class="p08-mark" aria-hidden="true">✗</span><code>Norm(x + f(x))</code><small>known to cause issues</small></span>
-              </div>
-            </div>
-            <div class="p08-fix p08-fix-last">
-              <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v16M5 12l7 7 7-7"/></svg></span><strong>Lower the learning rate</strong></div>
-              <p>Accept the smaller rate the instability allows.</p>
-              <span class="p08-tag p08-tag-warn">A last resort</span>
+        <div class="p08-fixes">
+          <div class="p08-fix">
+            <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20L12 7h9"/><path d="M3 20h18" class="faint"/></svg></span><strong>Learning-rate warmup</strong></div>
+            <p>Ramp the learning rate from zero at the start of training.</p>
+            <span class="p08-tag">Best for early instability</span>
+          </div>
+          <div class="p08-fix">
+            <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 9h20"/><path d="M3 18l3-5 3 3 3-7 3 6 3-2 3 5" class="faint"/><path d="M12 9V4"/></svg></span><strong>Gradient clipping</strong></div>
+            <p>Rescale any gradient whose norm exceeds a cutoff. Can rescue bad initializations that warmup alone cannot.</p>
+            <span class="p08-tag">Early and mid-training</span>
+          </div>
+          <div class="p08-fix">
+            <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/></svg></span><strong>A new optimizer</strong></div>
+            <p>Sometimes Adam handles instabilities that Momentum cannot. The Playbook flags this as an active research area.</p>
+            <span class="p08-tag">When the first two fall short</span>
+          </div>
+          <div class="p08-fix p08-fix-wide">
+            <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="17" width="16" height="4" rx="1"/></svg></span><strong>Standard architecture and initialization</strong></div>
+            <p>Use residual connections and normalization, initialize residual branches near zero (such as ReZero <cite data-ref="bachlechner2020"><span class="cit-num"><a href="#ref-bachlechner2020">[1]</a></span></cite>), and place normalization inside the residual branch:</p>
+            <div class="p08-norm">
+              <span class="p08-norm-ok"><span class="p08-mark" aria-hidden="true">✓</span><code>x + f(Norm(x))</code></span>
+              <span class="p08-norm-bad"><span class="p08-mark" aria-hidden="true">✗</span><code>Norm(x + f(x))</code><small>known to cause issues</small></span>
             </div>
           </div>
-          <p class="fig-caption">The fixes from the Playbook's section on optimization failures, with its notes on when each helps. The Playbook does not rank the first four. It marks lowering the learning rate as the last resort.</p>
-        </figure>
+          <div class="p08-fix p08-fix-last">
+            <div class="p08-fix-head"><span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v16M5 12l7 7 7-7"/></svg></span><strong>Lower the learning rate</strong></div>
+            <p>Accept the smaller step size the instability allows.</p>
+            <span class="p08-tag p08-tag-warn">A last resort</span>
+          </div>
+        </div>
 
-        <p>Because the Playbook's architecture line is brief, literature context helps explain why normalization placement matters. Goyal et al. initialized each residual branch's terminal scale to zero so blocks start as near-identities, smoothing early large-batch steps <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[6]</a></span></cite>. Even so, warmup and gradient clipping form the Playbook's primary tunable remedies (<a href="#fig-warmup-recipe" class="figref" data-static-figref="1">Figure 6</a> and <a href="#fig-clipping-recipe" class="figref" data-static-figref="1">Figure 8</a>).</p>
+        <p>The Playbook doesn't rank the first four approaches against each other, leaving lowering the learning rate for last. Literature context also explains why residual initialization helps: Goyal et al. zero-initialized each residual block's terminal scale so deep networks start close to identity maps during early large-batch steps <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[6]</a></span></cite>.<span class="sidenote">Cutting the learning rate right away is the most tempting reflex when a sweep crashes, and it's also an expensive trap. You end up paying slower convergence across thousands of calm steps just to survive a handful of noisy ones at the start.</span> Even with clean architecture defaults, warmup and gradient clipping remain your primary tunable remedies.</p>
       </section>
 
       <!-- ============================== WARMUP ============================== -->
       <section class="prose" id="warmup">
         <h2>Learning-rate warmup</h2>
 
-        <p>When instability hits at step zero because curvature starts high, taking gentle steps first lets the weights settle. That is the role of <span data-concept="warmup">learning-rate warmup</span>: ramping from zero to the target base rate over $W$ steps (<code>warmup_steps</code>). A linear ramp follows</p>
+        <p>When instability hits at step zero because initial curvature is steep, gentle early steps let the parameters settle. That is the job of <dfn data-concept="warmup">learning-rate warmup</dfn>, which ramps from zero up to the target base rate over $W$ steps (<code>warmup_steps</code>). A linear ramp follows</p>
 
         <p>$$\eta_t = \eta_{\text{base}} \cdot \min\!\left(1,\ \frac{t}{W}\right).$$</p>
 
-        <p>Apply warmup whenever a sweep resembles <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>, with top feasible trials pressing against rising training losses. Notice how the Playbook sequences tuning in <a href="#fig-warmup-recipe" class="figref" data-static-figref="1">Figure 6</a>: lock in an ambitious target rate first, then search for the shortest ramp that keeps training stable.</p>
+        <p>Use warmup whenever a sweep looks like <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>, with top feasible trials jammed against rising training losses. Rather than testing tiny warmup tweaks at the old slow rate, the Playbook's <a href="https://github.com/google-research/tuning_playbook#how-to-apply-learning-rate-warmup" target="_blank" rel="noopener">warmup procedure</a> locks in a much higher target rate first and searches for the shortest ramp that survives:</p>
 
-        <figure class="schematic l-text" id="fig-warmup-recipe" role="group" aria-labelledby="fig-warmup-recipe-title"
-                data-playbook-img="assets/playbook/beneficial_effect_warmup.png"
-                data-playbook-src="1903-1946"
-                data-playbook-caption="Playbook Figure 8. Validation loss against base learning rate for a 6-layer Transformer on WMT14 English-German, with layer normalization after (Post-LN) or inside (Pre-LN) the residual branch, each with and without warmup. Crosses mark poor optimization and stars the best rates. In this figure, adding warmup moves the largest learning rate that trains well upward for both models, and the Pre-LN model trains at higher rates than the Post-LN model.">
-          <figcaption class="fig-head">
-            <span class="fig-num" data-static-fignum="1">Figure 6</span>
-            <span class="fig-title" id="fig-warmup-recipe-title">The Playbook's recipe for tuning warmup</span>
-            <span class="chip">Playbook procedure</span>
-          </figcaption>
-          <ol class="p08-steps">
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M12 4v16"/><circle cx="12" cy="12" r="3"/></svg></span>
-              <div class="p08-step-body"><strong>Start from the unstable rate.</strong> Anchor on <code>unstable_base_learning_rate</code> bracketed in the diagnostic sweep (<a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>).</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V14M12 20V8M19 20V3"/></svg></span>
-              <div class="p08-step-body"><strong>Aim ten times higher.</strong> Set <code>base_learning_rate</code> at least one order of magnitude above it. The default is $10\times$, and the whole procedure can be repeated for something like $100\times$.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20L11 8h10"/></svg></span>
-              <div class="p08-step-body"><strong>Ramp, then hold.</strong> Ramp from 0 to <code>base_learning_rate</code> over <code>warmup_steps</code>, then train at that constant rate for <code>post_warmup_steps</code>. Setting <code>post_warmup_steps</code> to twice <code>warmup_steps</code> is usually fine.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4" cy="12" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="14" cy="12" r="1.7"/><circle cx="20" cy="12" r="2.6"/></svg></span>
-              <div class="p08-step-body"><strong>Sweep the ramp's length.</strong> Try <code>warmup_steps</code> at a few orders of magnitude, such as 10, 10³, 10⁴ and 10⁵, keeping the largest feasible value at or below 10% of <code>max_train_steps</code>. Pick the shortest ramp that remains stable at <code>base_learning_rate</code>.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18h6l4-8h8"/><path d="M3 6h18" class="faint"/></svg></span>
-              <div class="p08-step-body"><strong>Prepend it and compare.</strong> Add the warmup in front of the existing schedule and compare against the baseline with optimal checkpoint selection. A 10,000-step run with 1,000 warmup steps becomes 11,000 steps.</div>
-            </li>
-          </ol>
-          <p class="p08-note-line">If stable training needs more than about 5% of <code>max_train_steps</code> for warmup, the Playbook suggests increasing <code>max_train_steps</code>. It gives no typical length: "Some models only need 100 steps, while others (particularly transformers) may need 40k+."</p>
-          <p class="fig-caption">The steps of the Playbook's section on how to apply learning-rate warmup, in order. The Playbook's Figure 8, under "The Playbook's figure", shows the result the recipe is after on a real Transformer.</p>
-        </figure>
+        <ol class="p08-steps">
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-dasharray="2 2"/><path d="M12 4v16"/><circle cx="12" cy="12" r="3"/></svg></span>
+            <div class="p08-step-body"><strong>Start from the unstable rate.</strong> Anchor on <code>unstable_base_learning_rate</code> from the diagnostic sweep (<a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>).</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20V14M12 20V8M19 20V3"/></svg></span>
+            <div class="p08-step-body"><strong>Aim ten times higher.</strong> Set <code>base_learning_rate</code> at least one order of magnitude above it ($10\times$ by default, or repeat at $100\times$ if needed).</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20L11 8h10"/></svg></span>
+            <div class="p08-step-body"><strong>Ramp, then hold.</strong> Ramp from 0 to <code>base_learning_rate</code> over <code>warmup_steps</code>, then train at that constant rate for <code>post_warmup_steps</code> (twice <code>warmup_steps</code> is usually enough).</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4" cy="12" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="14" cy="12" r="1.7"/><circle cx="20" cy="12" r="2.6"/></svg></span>
+            <div class="p08-step-body"><strong>Sweep the ramp's length.</strong> Test <code>warmup_steps</code> across orders of magnitude (such as $10, 10^3, 10^4, 10^5$) up to 10% of <code>max_train_steps</code>, and keep the shortest stable ramp.</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18h6l4-8h8"/><path d="M3 6h18" class="faint"/></svg></span>
+            <div class="p08-step-body"><strong>Prepend it and compare.</strong> Add that warmup ahead of your existing schedule (turning a 10,000-step run plus 1,000 warmup steps into 11,000 total steps) and compare optimal checkpoints against the baseline.</div>
+          </li>
+        </ol>
 
-        <p>Long-horizon Transformer runs qualify that 10% cap: <cite data-ref="wortsman2023">Wortsman et al. (2023) <span class="cit-num"><a href="#ref-wortsman2023">[8]</a></span></cite> observed warmups up to 25% of training cutting learning-rate sensitivity and lowering final loss.</p>
+        <p class="p08-note-line">If stability requires more than roughly 5% of <code>max_train_steps</code> for warmup, the Playbook recommends increasing <code>max_train_steps</code>. Needed lengths vary wildly by model, from 100 steps on small networks to 40,000+ on Post-LN Transformers.</p>
 
-        <p><a href="#fig-warmup" class="figref" data-static-figref="1">Figure 7</a> executes step 4 inside the <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a> model. Starting from $u =$ <span data-num="fig-warmup:model:unstable-lr">0.0316</span> sets a target of $10u \approx 0.316$, while <code>max_train_steps</code> at <span data-num="fig-warmup:model:max-train-steps">100,000</span> caps the ramp at <span data-num="fig-warmup:model:cap">10,000</span> steps. Each candidate runs for one ramp plus twice that duration at target rate, plotting $\eta_t$ against sharpness limit $2/\mu_{\max}$ in panel (a) and stable versus diverging lengths in panel (b).</p>
+        <p>Long-horizon Transformer runs also relax that 10% ceiling: <cite data-ref="wortsman2023">Wortsman et al. (2023) <span class="cit-num"><a href="#ref-wortsman2023">[8]</a></span></cite> found warmups up to 25% of training lowered final loss and reduced sensitivity to learning-rate tuning.</p>
+
+        <p><a href="#fig-warmup" class="figref" data-static-figref="1">Figure 5</a> executes step 4 inside the <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a> landscape. Starting from $u =$ <span data-num="fig-warmup:model:unstable-lr">0.0316</span> sets a $10u \approx 0.316$ target, while <code>max_train_steps</code> at <span data-num="fig-warmup:model:max-train-steps">100,000</span> caps the ramp at <span data-num="fig-warmup:model:cap">10,000</span> steps. Each trial runs for $3W$ steps (at least <span data-num="fig-warmup:model:run-floor">2,000</span> steps), plotting $\eta_t$ against the stability limit $2/\mu_{\max}$ in panel (a) and tracking which lengths survive in panel (b).</p>
 
         <figure class="fig l-wide" id="fig-warmup" role="group" aria-labelledby="fig-warmup-title"
                 data-playbook-img="assets/playbook/instability_during_warmup.png"
-                data-playbook-src="1871-1878"
-                data-playbook-caption="Playbook Figure 6. A Post-LN Transformer trained with warmups of 1, 1,000, 4,000, 10,000 and 40,000 steps, as listed in the plot's legend (note the logarithmic step axis). Left: training loss. Right: the learning-rate schedules, linear ramps that look curved on log axes. The shorter warmups make progress and then diverge partway through training. The Playbook reports that 40,000 steps of warmup were needed for successful training in this case.">
+                data-playbook-alt1="Playbook Figure 6: training loss (left) and learning-rate schedules (right) on log step axes for a Post-LN Transformer trained with warmups of 1, 1,000, 4,000, 10,000, and 40,000 steps."
+                data-playbook-img2="assets/playbook/beneficial_effect_warmup.png"
+                data-playbook-alt2="Playbook Figure 8: validation loss against base learning rate for a 6-layer Transformer on WMT14 English-German, comparing Post-LN and Pre-LN architectures with and without warmup."
+                data-playbook-src="1871-1946"
+                data-playbook-caption="Top, Playbook Figure 6: a Post-LN Transformer trained with warmups of 1, 1,000, 4,000, 10,000, and 40,000 steps on log step axes, where shorter warmups diverge mid-run and 40,000 steps are needed to train cleanly. Bottom, Playbook Figure 8: validation loss against base learning rate on WMT14 En-De for 6-layer Post-LN and Pre-LN Transformers with and without warmup, showing warmup pushing the starred best rate upward while Pre-LN survives much larger rates than Post-LN.">
           <figcaption class="fig-head">
-            <span class="fig-num" data-static-fignum="1">Figure 7</span>
+            <span class="fig-num" data-static-fignum="1">Figure 5</span>
             <span class="fig-title" id="fig-warmup-title">The ramp has to rise slower than the stability limit</span>
             <span class="chip toy">Interactive toy model</span>
           </figcaption>
-          <p class="fig-task">Drag the handle at the end of the ramp in panel (a) to try another warmup length, and watch whether the learning rate stays under the dash-dot limit.</p>
+          <p class="fig-task">Drag the teal handle at the end of the ramp in panel (a) to try another warmup length, press Replay to watch the run unfold, or switch between "ramp" and "hold, then jump" above the plot.</p>
           <div class="fig-tutorial" data-figure="fig-warmup">
-            <div class="fig-tut-step-data" data-label="A 1,000-step ramp" data-params="{&quot;end&quot;:1000,&quot;base&quot;:&quot;10x&quot;,&quot;kind&quot;:&quot;ramp&quot;}">The solid line is the learning rate, rising linearly to $10u$ by step 1,000 and then held. The dash-dot line is the stability limit $2/\mu_{\max}$. The limit starts at 0.02 and rises as the climbing rate pushes the sharpness down, and the ramp stays just under it the whole way. The run reaches the base rate and keeps training.</div>
-            <div class="fig-tut-step-data" data-label="A 100-step ramp" data-params="{&quot;end&quot;:100,&quot;base&quot;:&quot;10x&quot;,&quot;kind&quot;:&quot;ramp&quot;}">A ramp ten times faster outruns the limit. The learning rate crosses it at step 6, before the sharpness has had time to fall, and the run diverges at step 14. Panel (b) now holds a cross at 100 steps.</div>
-            <div class="fig-tut-step-data" data-label="Hold, then jump" data-preset="hold">This schedule holds a constant low rate for 1,000 steps and then jumps to $10u$. The flat dash-dot line shows that the low rate never pushed the sharpness down, so the limit is still 0.02 when the jump comes, and the run diverges two steps later.</div>
+            <div class="fig-tut-step-data" data-label="A 1,000-step ramp" data-params="{&quot;end&quot;:1000,&quot;base&quot;:&quot;10x&quot;,&quot;kind&quot;:&quot;ramp&quot;}">The solid teal line is the learning rate, rising linearly to $10u$ by step 1,000 (which curves upward on log-log axes) and then holding constant. The blue dash-dot line is the stability limit $2/\mu_{\max}$, starting at 0.02 and climbing ahead of the ramp so training reaches $10u$ safely.</div>
+            <div class="fig-tut-step-data" data-label="A 100-step ramp" data-params="{&quot;end&quot;:100,&quot;base&quot;:&quot;10x&quot;,&quot;kind&quot;:&quot;ramp&quot;}">A ramp ten times faster outruns curvature relaxation. The learning rate crosses the dash-dot limit at step 6 and diverges at step 14, adding a cross at 100 steps in panel (b).</div>
+            <div class="fig-tut-step-data" data-label="Hold, then jump" data-preset="hold">Holding a low constant rate for 1,000 steps before jumping to $10u$ leaves the dash-dot stability limit flat at 0.02. Because curvature never relaxed, jumping to $10u$ diverges two steps later at step 1,002.</div>
           </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-          <p class="fig-caption">Tuning <code>warmup_steps</code> in the toy model of <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>, with a target of ten times $u =$ <span data-num="fig-warmup:model:unstable-lr">0.0316</span>. Panel (a) plots the learning rate and the stability limit $2/\mu_{\max}$ against step on log axes. The figure loads with a <span data-num="fig-warmup:default:end">1,000</span>-step ramp, the shortest of the lengths tried that trains (<span data-num="fig-warmup:model:shortest-10x">1,000</span> steps). Its rate never crosses the limit, and the product $\eta \mu_{\max}$ peaks at <span data-num="fig-warmup:default:peak">1.98</span>, just under 2. A 100-step ramp crosses the limit at step <span data-num="fig-warmup:w100:first-above">6</span> and diverges at step <span data-num="fig-warmup:w100:divergence-step">14</span>, and a 300-step ramp diverges at step <span data-num="fig-warmup:w300:divergence-step">34</span>. Panel (b) marks each length tried with a filled circle for a run that reaches the base rate and a cross for one that diverges, with the 10% cap dashed.</p>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Targeting $10u \approx 0.316$ from initial limit $2/\mu_0 = 0.02$, a 1,000-step linear ramp keeps $\eta \mu_{\max}$ peaking at 1.98 and trains cleanly. Shorter 100- and 300-step ramps cross the stability limit at steps 6 and 19 and diverge at steps 14 and 34, while holding a low constant rate of 0.0158 for 1,000 steps and jumping diverges at step 1,002.</p></noscript>
+          <p class="fig-caption">Tuning <code>warmup_steps</code> in the toy model of <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>, targeting $10\times$ $u =$ <span data-num="fig-warmup:model:unstable-lr">0.0316</span>. Panel (a) plots learning rate and stability limit $2/\mu_{\max}$ on log axes, loading with a <span data-num="fig-warmup:default:end">1,000</span>-step ramp, the shortest tested length that survives (<span data-num="fig-warmup:model:shortest-10x">1,000</span> steps). There, $\eta \mu_{\max}$ peaks at <span data-num="fig-warmup:default:peak">1.98</span>, whereas 100-step and 300-step ramps cross at step <span data-num="fig-warmup:w100:first-above">6</span> and diverge at steps <span data-num="fig-warmup:w100:divergence-step">14</span> and <span data-num="fig-warmup:w300:divergence-step">34</span>. Panel (b) marks passing runs with circles, diverging runs with crosses, and the 10% cap as a dashed line.</p>
           <details class="fig-model"><summary>How this toy works</summary>
-            <p>The toy is the one in <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>. The sharp direction starts with curvature $\mu_0 =$ <span data-num="fig-warmup:model:h0">100</span>, so the stability limit at step 0 is $2/\mu_0 = 0.02$, and relaxes toward the target $\mu^\star(\eta) = \min(\mu_0, \max(\mu_\infty, 2k/\eta))$ with $\mu_\infty =$ <span data-num="fig-warmup:model:h-inf">5</span> and $k =$ <span data-num="fig-warmup:model:c">0.8</span>. The rising learning rate lowers the target, following Gilmer et al.'s account of warmup. The rule and its constants are chosen for illustration. A run diverges when its loss passes <span data-num="fig-warmup:model:diverge-at">100</span> times its start. Each length $W$ runs for $3W$ steps (at least <span data-num="fig-warmup:model:run-floor">2,000</span>). The "hold, then jump" schedule holds $\eta =$ <span data-num="fig-warmup:model:hold-rate">0.0158</span> (half of $u$) for $W$ steps and then jumps to the base rate.</p>
+            <p>The landscape matches <a href="#fig-signature" class="figref" data-static-figref="1">Figure 4</a>. Sharp curvature starts at $\mu_0 =$ <span data-num="fig-warmup:model:h0">100</span> (initial stability limit $2/\mu_0 = 0.02$) and relaxes toward $\mu^\star(\eta) = \min(\mu_0, \max(\mu_\infty, 2k/\eta))$ with $\mu_\infty =$ <span data-num="fig-warmup:model:h-inf">5</span> and $k =$ <span data-num="fig-warmup:model:c">0.8</span>. Rising steps push the target curvature down, capturing Gilmer et al.'s picture of warmup with illustrative constants. Runs diverge above <span data-num="fig-warmup:model:diverge-at">100</span> times starting loss, and each $W$ runs for $3W$ steps (at least <span data-num="fig-warmup:model:run-floor">2,000</span>). The "hold, then jump" preset holds $\eta =$ <span data-num="fig-warmup:model:hold-rate">0.0158</span> (half of $u$) for $W$ steps before jumping to $10u$.</p>
           </details>
         </figure>
 
         <h3 id="why-warmup">Why a ramp works and a step does not</h3>
 
-        <p>At step 0 in this model, curvature sets the ceiling at 0.02, sixteen times below 0.316, so jumping straight to the target rate overshoots immediately. Warmup works because rising steps actively nudge parameters into flatter regions, lifting the stability limit ahead of $\eta_t$. Fast ramps outrun that relaxation and fail, just like the 100- and 300-step schedules in <a href="#fig-warmup" class="figref" data-static-figref="1">Figure 7</a>.</p>
+        <p>At step 0 in this model, curvature pins the stability limit at 0.02, nearly sixteen times below 0.316, so jumping straight to the target rate blows up right away. Warmup succeeds because steadily rising steps nudge weights into flatter basins, raising the stability limit ahead of $\eta_t$. Ramps that climb too fast outrun that relaxation and crash, just like the 100- and 300-step schedules in <a href="#fig-warmup" class="figref" data-static-figref="1">Figure 5</a>.</p>
 
-        <p>The "hold, then jump" toggle splits those effects cleanly. Constant low rates push sharpness down only to roughly $2/\eta$. Holding <span data-num="fig-warmup:model:hold-rate">0.0158</span> for 1,000 steps leaves curvature stuck near $\mu_0$, so stepping up to 0.316 overshoots by sixteenfold and diverges at step <span data-num="fig-warmup:hold:divergence-step">1,002</span>. On ImageNet ResNet-50, Goyal et al. confirmed this empirically: holding a low constant warmup then jumping raised top-1 error to 25.88% (versus 24.84% without warmup), whereas a linear ramp reached 23.74% <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[6]</a></span></cite>.</p>
+        <p>The <button type="button" class="preset-link" data-figure="fig-warmup" data-preset="hold">hold, then jump</button> preset isolates why continuous ramping matters. Because a constant low learning rate only relaxes sharpness toward roughly $2/\eta$, holding <span data-num="fig-warmup:model:hold-rate">0.0158</span> for 1,000 steps leaves curvature stuck near $\mu_0$.<span class="sidenote">A constant low hold looks calm on a training plot because the loss barely moves for a thousand steps, which makes the instant crash after the jump feel mysterious. While $\eta$ stays far below $2/\mu_0$, weights simply have no incentive to leave steep terrain before the big step hits.</span> Stepping up to 0.316 then overshoots by nearly sixteenfold and diverges at step <span data-num="fig-warmup:hold:divergence-step">1,002</span>. Goyal et al. observed the exact same gap on ImageNet ResNet-50, where a constant-low warmup scored 25.88% top-1 error (worse than 24.84% with no warmup) while a linear ramp dropped error to 23.74% <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[6]</a></span></cite>.</p>
 
-        <p>Keep the toy's limits clear: real network curvature follows no closed relaxation rule, and Gilmer et al. report Transformers lacking normalization where warmup alone failed <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>.</p>
+        <p>Keep the toy's limits in mind: real neural network curvature obeys no neat relaxation law, and Gilmer et al. found unnormalized Transformers where even long warmups could not prevent early failure <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>.</p>
       </section>
 
       <!-- ============================== CLIPPING ============================== -->
       <section class="prose" id="clipping">
         <h2>Gradient clipping</h2>
 
-        <p>Warmup prevents initial curvature spikes yet cannot rescue runs that blow up deep into training on outlier batches. For mid-run spikes, <span data-concept="clipping">gradient clipping</span> (global L2 norm rescaling introduced for recurrent networks by <cite data-ref="pascanu2013">Pascanu et al. (2013) <span class="cit-num"><a href="#ref-pascanu2013">[7]</a></span></cite>) caps each update above threshold $c$:</p>
+        <p>Warmup handles steep curvature at initialization, yet it cannot save a run that blows up mid-training on an outlier batch. For sudden mid-run spikes, <dfn data-concept="clipping">gradient clipping</dfn> (global L2 norm rescaling introduced for recurrent networks by <cite data-ref="pascanu2013">Pascanu et al. (2013) <span class="cit-num"><a href="#ref-pascanu2013">[7]</a></span></cite>) caps any update above threshold $c$ via</p>
 
         <p>$$g' = c \, \frac{g}{\lVert g \rVert} \qquad \text{when } \lVert g \rVert &gt; c .$$</p>
 
-        <p>Direction stays intact while norm shrinks to $c$. How tight should $c$ be? The Playbook sets it empirically from unclipped norms, placing the cutoff "just above the 'typical' gradient norm" (<a href="#fig-clipping-recipe" class="figref" data-static-figref="1">Figure 8</a>).</p>
+        <p>Clipping preserves the gradient's direction while shrinking its norm to $c$. To place $c$ "just above the 'typical' gradient norm" without starving normal steps, follow the Playbook's four-step <a href="https://github.com/google-research/tuning_playbook#gradient-clipping" target="_blank" rel="noopener">clipping procedure</a>:</p>
 
-        <figure class="schematic l-text" id="fig-clipping-recipe" role="group" aria-labelledby="fig-clipping-recipe-title"
-                data-playbook-quote="The ideal clip thresholds are just above the &quot;typical&quot; gradient norm. [...] Log the unclipped gradient norm during training. By default, generate: a plot of gradient norm vs step [and] a histogram of gradient norms aggregated over all steps. Choose a gradient clipping threshold based on the 90th percentile of gradient norms. [...] Extremely aggressive gradient clipping is in essence a strange way of reducing the learning rate. If we find ourselves using extremely aggressive clipping, we probably should just cut the learning rate instead. We would usually consider having >50% of the updates getting clipped somehow as &quot;extremely aggressive&quot;."
-                data-playbook-src="1948-1985"
-                data-playbook-caption="The Playbook's bulleted procedure from its Gradient clipping section.">
-          <figcaption class="fig-head">
-            <span class="fig-num" data-static-fignum="1">Figure 8</span>
-            <span class="fig-title" id="fig-clipping-recipe-title">The Playbook's recipe for a clipping threshold</span>
-            <span class="chip">Playbook procedure</span>
-          </figcaption>
-          <ol class="p08-steps">
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4v16h18"/><path d="M6 14l3-4 3 2 3-6 3 5"/></svg></span>
-              <div class="p08-step-body"><strong>Log the unclipped norm.</strong> Record the gradient norm before clipping, and by default plot both the norm against step and a histogram of the norms over all steps.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20v-4M8 20v-9M11 20V5M14 20V9M17 20v-4"/><path d="M15.5 3v17" stroke-dasharray="2 2"/></svg></span>
-              <div class="p08-step-body"><strong>Start at the 90th percentile.</strong> Choose the threshold at the 90th percentile of the logged norms. The right value depends on the workload, and the threshold can be tuned if this starting point does not work.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8h20"/><path d="M2 14h20" class="faint"/><path d="M12 3v14M8 13l4 4 4-4"/></svg></span>
-              <div class="p08-step-body"><strong>Clip harder if needed.</strong> If the instability remains, lower the threshold.</div>
-            </li>
-            <li>
-              <span class="p08-step-icon p08-warn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3L2 20h20z"/><path d="M12 9v5M12 17v.5"/></svg></span>
-              <div class="p08-step-body"><strong>Stop at half the updates.</strong> If more than half of the updates are being clipped, the clipping is "extremely aggressive", which the Playbook calls "in essence a strange way of reducing the learning rate". At that point, reduce the learning rate instead.</div>
-            </li>
-          </ol>
-          <p class="p08-note-line">The Playbook also notes that a longer warmup sometimes corrects an instability that clipping does not, and it leaves open whether to clip during warmup and whether an adaptive threshold would work better.</p>
-          <p class="fig-caption">The steps of the Playbook's section on gradient clipping, in order. None of the papers cited here tests the 90th-percentile starting point or the 50% rule. Both are the Playbook authors' rules of thumb.</p>
-        </figure>
+        <ol class="p08-steps">
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4v16h18"/><path d="M6 14l3-4 3 2 3-6 3 5"/></svg></span>
+            <div class="p08-step-body"><strong>Log the unclipped norm.</strong> Record the global L2 gradient norm before clipping, and plot both its trace over steps and its histogram across the whole run.</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20v-4M8 20v-9M11 20V5M14 20V9M17 20v-4"/><path d="M15.5 3v17" stroke-dasharray="2 2"/></svg></span>
+            <div class="p08-step-body"><strong>Start at the 90th percentile.</strong> Set the initial threshold at the 90th percentile of logged unclipped norms, then tune from there if needed.</div>
+          </li>
+          <li>
+            <span class="p08-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8h20"/><path d="M2 14h20" class="faint"/><path d="M12 3v14M8 13l4 4 4-4"/></svg></span>
+            <div class="p08-step-body"><strong>Clip harder if needed.</strong> Lower the threshold if instability still breaks the run.</div>
+          </li>
+          <li>
+            <span class="p08-step-icon p08-warn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3L2 20h20z"/><path d="M12 9v5M12 17v.5"/></svg></span>
+            <div class="p08-step-body"><strong>Stop at half the updates.</strong> Clipping more than 50% of steps counts as "extremely aggressive" and acts as "in essence a strange way of reducing the learning rate," so lower the learning rate instead.</div>
+          </li>
+        </ol>
 
-        <p>Why treat 50% clipping as a hidden learning-rate cut? Because SGD and momentum scale updates linearly with gradients, clipping multiplies any step past $c$ by $c/\lVert g \rVert$. Clip most updates and the mean multiplier shrinks proportionally. Gilmer et al. documented a run clipped at 1.0 against typical norms of 5.0, which in their words was "artificially lowering the learning rate by a factor of 1/5" until they raised $c$ to 6.0 <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>.</p>
+        <p class="p08-note-line">Notice that both the 90th-percentile starting point and the 50% cap are the Playbook authors' practical rules of thumb rather than tested bounds in the papers cited here. The Playbook also notes that longer warmup can sometimes fix instabilities clipping misses, and flags adaptive thresholds and clipping during warmup as open questions.</p>
 
-        <p><a href="#fig-clipping" class="figref" data-static-figref="1">Figure 9</a> simulates this across <span data-num="fig-clipping:model:steps">5,000</span> unclipped norms combining early elevation with <span data-num="fig-clipping:default:spikes">25</span> mid-run spikes. At the 90th percentile ($c =$ <span data-num="fig-clipping:default:threshold">1.71</span>), clipping catches <span data-num="fig-clipping:default:clipped">10%</span> of updates and preserves a <span data-num="fig-clipping:default:multiplier">0.97</span> mean scale factor. Cutting $c$ to the median (<span data-num="fig-clipping:half:threshold">1.04</span>) clips half of steps and lowers the multiplier to <span data-num="fig-clipping:half:multiplier">0.88</span>, while $c =$ <span data-num="fig-clipping:nearly-all:threshold">0.40</span> clips <span data-num="fig-clipping:nearly-all:clipped">99%</span> of steps and slices effective step size down to <span data-num="fig-clipping:nearly-all:multiplier">0.40</span>.</p>
+        <p>Why treat 50% clipping as a disguised learning-rate cut? Under SGD and momentum, updates scale linearly with gradients, so clipping shrinks every step above $c$ by $c/\lVert g \rVert$. Gilmer et al. documented a run clipped at $1.0$ against typical norms near $5.0$, which was "artificially lowering the learning rate by a factor of 1/5" until they raised $c$ to $6.0$ <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[4]</a></span></cite>.</p>
+
+        <p><a href="#fig-clipping" class="figref" data-static-figref="1">Figure 6</a> illustrates this trade-off across <span data-num="fig-clipping:model:steps">5,000</span> unclipped norms combining early elevation with <span data-num="fig-clipping:default:spikes">25</span> mid-run spikes. At the 90th percentile ($c =$ <span data-num="fig-clipping:default:threshold">1.71</span>), clipping catches <span data-num="fig-clipping:default:clipped">10%</span> of steps and leaves a <span data-num="fig-clipping:default:multiplier">0.97</span> mean scale factor. Dropping $c$ to the median (<span data-num="fig-clipping:half:threshold">1.04</span>) clips half of steps and lowers the multiplier to <span data-num="fig-clipping:half:multiplier">0.88</span>, while $c =$ <span data-num="fig-clipping:nearly-all:threshold">0.402</span> clips <span data-num="fig-clipping:nearly-all:clipped">99%</span> of steps and cuts the effective step scale to <span data-num="fig-clipping:nearly-all:multiplier">0.40</span>.</p>
 
         <figure class="fig l-wide" id="fig-clipping" role="group" aria-labelledby="fig-clipping-title"
                 data-playbook-img="assets/playbook/gradient_clipping.png"
                 data-playbook-src="1948-1985"
-                data-playbook-caption="Playbook Figure 9. The gradient L2 norm of an unstable ResNet-200 (named in the plot's title) trained with gradient clipping, against step. In the plot, the norm starts near 10⁵ and falls to a typical value of about 3 within the first few thousand steps. A threshold just above the typical norm is labeled a better clip threshold, and one at 1 is labeled too aggressive. The figure's notes say that clipping stabilized early training here, and that clipping applied at every step effectively cuts the learning rate and can slow training.">
+                data-playbook-caption="Playbook Figure 9. The gradient L2 norm of an unstable ResNet-200 trained with gradient clipping against global step. The norm starts near 10^5 and settles around 3 within the first few thousand steps. A threshold just above the typical norm is marked as a better clip threshold, while a threshold at 1 is flagged as too aggressive because clipping at every step effectively cuts the learning rate and slows training.">
           <figcaption class="fig-head">
-            <span class="fig-num" data-static-fignum="1">Figure 9</span>
+            <span class="fig-num" data-static-fignum="1">Figure 6</span>
             <span class="fig-title" id="fig-clipping-title">Setting the clipping threshold from logged norms</span>
             <span class="chip toy">Interactive toy model</span>
           </figcaption>
-          <p class="fig-task">Drag the threshold handle on panel (a) up and down, and read how many steps it clips and what that does to the mean multiplier.</p>
+          <p class="fig-task">Drag the teal threshold handle on panel (a) up and down, click a preset above, or press "Draw again" to see how the clipped fraction shifts the mean gradient multiplier.</p>
           <div class="fig-tutorial" data-figure="fig-clipping">
-            <div class="fig-tut-step-data" data-label="The 90th percentile" data-preset="p90">The threshold sits at the 90th percentile of the norms. In panel (a) the tinted band above it holds the early stretch and the isolated spikes, and few of the ordinary steps. One step in ten is clipped, and the mean multiplier in panel (b)'s header stays near 1.</div>
-            <div class="fig-tut-step-data" data-label="Half the steps clipped" data-preset="half">At the median norm the band takes in the upper half of the ordinary steps. Half of all updates are clipped, the Playbook's line for "extremely aggressive" clipping.</div>
-            <div class="fig-tut-step-data" data-label="Nearly every step clipped" data-preset="nearly-all">With the threshold below almost every norm, nearly every update is shrunk. The mean multiplier drops to about 0.4, so the run is training at well under half its nominal learning rate. This is the regime the Playbook calls extremely aggressive clipping.</div>
+            <div class="fig-tut-step-data" data-label="The 90th percentile" data-preset="p90">At the 90th percentile ($c = 1.71$), the tinted band in panel (a) captures the early spike and isolated outliers while leaving bulk steps untouched. Only 10% of steps get clipped, keeping the mean multiplier in panel (b)'s header at 0.97.</div>
+            <div class="fig-tut-step-data" data-label="Half the steps clipped" data-preset="half">At the median norm ($c = 1.04$), the clipped band cuts straight through the middle of ordinary steps. Half of all updates are shrunk, crossing the Playbook's boundary for "extremely aggressive" clipping.</div>
+            <div class="fig-tut-step-data" data-label="Nearly every step clipped" data-preset="nearly-all">With $c = 0.402$ sitting below almost the entire distribution, 99% of updates get rescaled and the mean multiplier falls to 0.40. The run is effectively training at well under half its nominal learning rate.</div>
           </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-          <p class="fig-caption">A synthetic series of <span data-num="fig-clipping:model:steps">5,000</span> logged gradient norms, the Playbook's two default plots of it, and a clipping threshold. Panel (a) plots each step's unclipped norm on a log scale, with the threshold as a horizontal line and the clipped region tinted. Panel (b) is the histogram of the same norms, with the threshold and the 90th percentile (<span data-num="fig-clipping:default:threshold">1.71</span>) marked. The figure loads with the threshold at the 90th percentile, where <span data-num="fig-clipping:default:clipped">10%</span> of steps are clipped and the mean multiplier is <span data-num="fig-clipping:default:multiplier">0.97</span>. No model is trained, so clipping here changes no later gradient.</p>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Across 5,000 synthetic gradient norms (seed 226, 25 mid-run spikes), a 90th-percentile threshold ($c = 1.71$) clips 10% of updates with a 0.97 mean multiplier. Lowering $c$ to the median (1.04) clips 50% (0.88 multiplier), and lowering to 0.402 clips 99% (0.40 multiplier).</p></noscript>
+          <p class="fig-caption">A synthetic series of <span data-num="fig-clipping:model:steps">5,000</span> unclipped gradient norms rendered in the Playbook's two default plots. Panel (a) shows each step's norm on a log axis with the threshold line and tinted clipped band. Panel (b) plots the norm histogram alongside the threshold and 90th percentile (<span data-num="fig-clipping:default:threshold">1.71</span>). Loaded at the 90th percentile, <span data-num="fig-clipping:default:clipped">10%</span> of steps are clipped with a <span data-num="fig-clipping:default:multiplier">0.97</span> mean multiplier. No model is trained here, so clipping alters no subsequent gradient.</p>
           <details class="fig-model"><summary>How this toy works</summary>
-            <p>The logged norm at step $t$ is $\log\lVert g_t \rVert = a\, e^{-t/t_e} + s\, w_t + S_t$, where the first term is an early elevation by a factor of <span data-num="fig-clipping:model:early-factor">5</span> that decays over <span data-num="fig-clipping:model:early-steps">200</span> steps, $w_t$ is Student-t noise with <span data-num="fig-clipping:model:core-df">4</span> degrees of freedom scaled by <span data-num="fig-clipping:model:core-scale">0.25</span>, and $S_t$ is a spike of <span data-num="fig-clipping:model:spike-low">3</span> to <span data-num="fig-clipping:model:spike-high">20</span> times the ordinary norm with probability <span data-num="fig-clipping:model:spike-rate">0.5%</span> per step. For a threshold $c$, the fraction clipped is the share of norms above $c$, and the mean multiplier is the average of $\min(1, c/\lVert g_t \rVert)$ over all steps. "Draw again" draws a new series. The default seed (<span data-num="fig-clipping:seed:chosen">226</span>) was picked from <span data-num="fig-clipping:seed:n">1,000</span> draws as the one whose ratio of 90th percentile to median is the median ratio.</p>
+            <p>Each logged norm satisfies $\log\lVert g_t \rVert = a\, e^{-t/t_e} + s\, w_t + S_t$. The first term adds a <span data-num="fig-clipping:model:early-factor">5</span>-fold early elevation decaying over <span data-num="fig-clipping:model:early-steps">200</span> steps, $w_t$ is Student-t noise with <span data-num="fig-clipping:model:core-df">4</span> degrees of freedom scaled by <span data-num="fig-clipping:model:core-scale">0.25</span>, and $S_t$ adds a <span data-num="fig-clipping:model:spike-low">3</span> to <span data-num="fig-clipping:model:spike-high">20</span>$\times$ spike with probability <span data-num="fig-clipping:model:spike-rate">0.5%</span> per step. At threshold $c$, the clipped fraction is the share of norms above $c$, and the mean multiplier averages $\min(1, c/\lVert g_t \rVert)$ across all steps. "Draw again" samples a new series, while default seed <span data-num="fig-clipping:seed:chosen">226</span> was chosen from <span data-num="fig-clipping:seed:n">1,000</span> draws as having the median 90th-percentile-to-median ratio.</p>
           </details>
         </figure>
 
-        <p>Real runs look messier in detail. In Playbook Figure 9 (an unstable ResNet-200), the plotted curve starts near roughly $10^5$ and falls to about 3 within a few thousand steps, values read by eye from the axis rather than tabulated in the text. Even so, the sizing rule transfers intact: set $c$ just above the bulk distribution to clip outliers alone, and watch the clipped fraction so clipping never quietly cuts your learning rate.</p>
+        <p>Real training curves look messier in practice. In Playbook Figure 9 (an unstable ResNet-200), the plotted norm begins near $10^5$ and drops toward roughly 3 over the first few thousand steps, values read from the plotted axis rather than a table. Still, the sizing rule transfers intact: set $c$ just above the bulk distribution to catch rare spikes, and keep an eye on the clipped fraction so clipping never quietly cuts your learning rate.<span class="sidenote">Whenever someone says gradient clipping slowed their model down, my first question is what fraction of steps actually hit the cap. Without logging the unclipped norm, it's weirdly easy to leave a stale threshold from an earlier architecture active and quietly cut your step size in half.</span></p>
       </section>
 
       <!-- ============================== MODERN STABILIZERS ============================== -->
       <section class="prose" id="modern-stabilizers">
         <h2>Stabilizing large transformers and low precision</h2>
 
-        <p>Modern large-scale training pushes beyond warmup and clipping alone, adding structural stabilizers that keep activation and logit magnitudes bounded across depth, width, and reduced precision. Those additions sit alongside the Playbook's core recipes rather than inside the original 2023 document.</p>
+        <p>Large-scale training runs go beyond warmup and clipping alone, adding structural stabilizers that keep activation and logit scales bounded across depth, width, and reduced precision. Those safeguards complement the Playbook's core recipes rather than appearing inside the 2023 document.</p>
 
         <ul>
-          <li><strong>Pre-norm with RMSNorm.</strong> Placing normalization inside residual branches ($x + f(\mathrm{Norm}(x))$) is already in the Playbook (<a href="#fig-fixes" class="figref" data-static-figref="1">Figure 5</a>), and modern transformers routinely replace standard LayerNorm with <cite data-ref="zhang2019rmsnorm">RMSNorm (Zhang &amp; Sennrich, 2019) <span class="cit-num"><a href="#ref-zhang2019rmsnorm">[9]</a></span></cite>, preserving rescaling invariance while dropping mean-centering overhead.</li>
-          <li><strong>QK-LayerNorm and z-loss.</strong> To prevent late-stage divergence in wide transformers, <cite data-ref="wortsman2023">Wortsman et al. (2023) <span class="cit-num"><a href="#ref-wortsman2023">[8]</a></span></cite> apply <dfn data-concept="qk-layernorm">QK-LayerNorm</dfn> to queries and keys before attention softmax dots grow unbounded, and pair it with output <dfn data-concept="z-loss">z-loss</dfn> ($\alpha\,\log^2 Z$) to keep output logit scales controlled at high learning rates.</li>
-          <li><strong>Use <code>bf16</code> headroom and <code>fp32</code> states.</strong> Unlike <code>fp16</code> (5-bit exponent overflowing near 65,504), <code>bf16</code> retains <code>fp32</code>'s 8-bit exponent range (up to ~$3.4 \times 10^{38}$), eliminating dynamic loss-scaling fragile failures while keeping optimizer moments and master weights in <code>fp32</code> (and tuning AdamW's $\epsilon$ away from tiny defaults like $10^{-8}$ if reduced-precision gradients risk underflow).</li>
+          <li><strong>Pre-norm with RMSNorm.</strong> Placing normalization inside residual branches ($x + f(\mathrm{Norm}(x))$) is already in <a href="#fixes">the Playbook's repair hierarchy</a>. Modern Transformers routinely swap standard LayerNorm for <cite data-ref="zhang2019rmsnorm">RMSNorm (Zhang &amp; Sennrich, 2019) <span class="cit-num"><a href="#ref-zhang2019rmsnorm">[9]</a></span></cite>, keeping rescaling invariance while dropping mean-centering overhead.</li>
+          <li><strong>QK-LayerNorm and z-loss.</strong> To curb late-stage divergence in wide Transformers, <cite data-ref="wortsman2023">Wortsman et al. (2023) <span class="cit-num"><a href="#ref-wortsman2023">[8]</a></span></cite> apply <dfn data-concept="qk-layernorm">QK-LayerNorm</dfn> to queries and keys before attention softmax logits grow unbounded. They pair it with output <dfn data-concept="z-loss">z-loss</dfn> ($\alpha\,\log^2 Z$) to keep final logit magnitudes controlled at high learning rates.</li>
+          <li><strong>Use <code>bf16</code> headroom with <code>fp32</code> states.</strong> Unlike <code>fp16</code> (whose 5-bit exponent overflows near 65,504), <code>bf16</code> keeps <code>fp32</code>'s 8-bit exponent range (up to ~$3.4 \times 10^{38}$), removing dynamic loss scaling and the silent step-skipping stalls that come with it. Keep optimizer moments and master weights in <code>fp32</code>, and check AdamW's $\epsilon$ so tiny reduced-precision gradients don't underflow at $10^{-8}$.</li>
         </ul>
       </section>
 
@@ -432,63 +416,70 @@
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
 
-        <p>Follow these five steps whenever an edge-crowded sweep flags potential instability, pairing the Playbook's workflow with modern architectural checks.</p>
+        <p>Whenever a sweep's best trials pile up against crashed runs, walk through these six diagnostic and repair steps:</p>
 
-        <ol class="practice-steps">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg></span>
-            <div>
-              <h3>Verify instability caps your learning rate</h3>
-              <p>Check whether top feasible sweep trials crowd failing runs whose training curves spike or diverge; otherwise failures mark the top of the useful range (<a href="#diagnosis">Identifying an unstable workload</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h3l2-6 3 12 3-9 2 5h7"/></svg></span>
-            <div>
-              <h3>Pinpoint when failures strike</h3>
-              <p>Run about 500 steps at twice the best rate while logging every step alongside unclipped L2 gradient norms across the run.</p>
-              <div class="p08-branch">
-                <div class="p08-branch-card">
-                  <span class="p08-branch-when">Loss spikes in first steps</span>
-                  <span class="p08-branch-do">Start with linear warmup (<a href="#warmup">Warmup recipe</a>).</span>
-                </div>
-                <div class="p08-branch-card">
-                  <span class="p08-branch-when">Outlier norms mid-run</span>
-                  <span class="p08-branch-do">Clip at the 90th norm percentile (<a href="#clipping">Clipping recipe</a>).</span>
-                </div>
-              </div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span>
-            <div>
-              <h3>Confirm speedup against the baseline</h3>
-              <p>Prepend warmup or apply clipping at the higher target learning rate, then compare retrospective best checkpoints against the baseline (<a href="06-adopting-a-change.html">Part 6</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="4" rx="1"/><rect x="4" y="10" width="16" height="4" rx="1"/><rect x="4" y="16" width="16" height="4" rx="1"/></svg></span>
-            <div>
-              <h3>Widen fixes and harden transformer blocks</h3>
-              <p>Extend warmup, tighten clipping (staying well under 50% of steps), try Adam, or verify Pre-LN RMSNorm, QK-Norm, z-loss, and <code>bf16</code> precision with <code>fp32</code> optimizer state (<a href="#modern-stabilizers">Modern stabilizers</a>).</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v14M6 12l6 6 6-6"/></svg></span>
-            <div>
-              <h3>Lower the learning rate last</h3>
-              <p>Only if structural fixes and warmup fail to widen survival should you accept the lower stable step size (<a href="#fixes">What to try</a>).</p>
-            </div>
-          </li>
-        </ol>
+        <ul class="practice-list">
+          <li><strong>Verify instability caps your learning rate.</strong> Confirm that top feasible sweep trials crowd against diverged runs whose training losses jump or turn into <code>NaN</code> rather than bending cleanly past an interior optimum (<a href="#diagnosis">Identifying an unstable workload</a>).</li>
+          <li><strong>Pinpoint when failures strike.</strong> Run roughly 500 steps at $2\times$ your best rate while evaluating every step, and log unclipped global L2 gradient norms across full runs (<a href="#diagnosis">Identifying an unstable workload</a>).</li>
+          <li><strong>Add linear warmup for step-zero spikes.</strong> Anchor on <code>unstable_base_learning_rate</code>, aim $10\times$ higher, and pick the shortest linear ramp (capped near 10% of <code>max_train_steps</code>, or up to 25% on long Transformers) that survives (<a href="#warmup">Learning-rate warmup</a>).</li>
+          <li><strong>Clip outliers for mid-run blow-ups.</strong> Place the global L2 threshold near the 90th percentile of logged unclipped norms, tightening only while clipping stays well under 50% of updates (<a href="#clipping">Gradient clipping</a>).</li>
+          <li><strong>Harden architecture and precision before cutting step size.</strong> Verify Pre-LN (<code>x + f(Norm(x))</code>), RMSNorm, QK-Norm, output z-loss, and <code>bf16</code> compute with <code>fp32</code> optimizer states, or test Adam, saving a lower learning rate strictly for last (<a href="#fixes">What to try</a>, <a href="#modern-stabilizers">Stabilizing large transformers and low precision</a>).</li>
+          <li><strong>Verify speedup against the baseline.</strong> Prepend warmup or enable clipping at the higher target rate, then judge retrospective best checkpoints against the original baseline (<a href="06-adopting-a-change.html">Part 6</a>).</li>
+        </ul>
+
+        <h3>Matching the fix to the failure signature</h3>
+        <p>Different breakdown patterns point to different first remedies and watch-outs:</p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Failure signature</th>
+                <th scope="col">Primary diagnostic</th>
+                <th scope="col">First fix to try</th>
+                <th scope="col">Escalation &amp; watch-out</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Early spike (step 0 to first ~100 steps)</th>
+                <td data-label="Primary diagnostic">Run ~500 steps at $2\times$ $\text{lr}^*$ while logging every step to catch transient recovery spikes.</td>
+                <td data-label="First fix to try">Prepend linear warmup targeting $10\times$ <code>unstable_base_learning_rate</code>, sweeping length up to 10% of steps.</td>
+                <td data-label="Escalation &amp; watch-out">Never swap in a low constant hold. If stability takes &gt;5–10% of steps, raise <code>max_train_steps</code> (or 25% on Transformers).</td>
+              </tr>
+              <tr>
+                <th scope="row">Sudden mid-training blow-up (after calm descent)</th>
+                <td data-label="Primary diagnostic">Inspect the unclipped L2 gradient norm trace and histogram for rare heavy-tail spikes.</td>
+                <td data-label="First fix to try">Enable global L2 gradient clipping starting at the 90th percentile of unclipped norms.</td>
+                <td data-label="Escalation &amp; watch-out">If &gt;50% of steps get clipped, you are shrinking the effective learning rate. Raise $c$ or cut $\eta$ instead.</td>
+              </tr>
+              <tr>
+                <th scope="row">Slow late-run divergence in wide Transformers</th>
+                <td data-label="Primary diagnostic">Track attention logit growth, output logit magnitudes, and loss-scaler skips across long horizons.</td>
+                <td data-label="First fix to try">Confirm Pre-LN (<code>x + f(Norm(x))</code>), switch to RMSNorm, and add QK-LayerNorm plus output z-loss.</td>
+                <td data-label="Escalation &amp; watch-out">Prefer <code>bf16</code> compute with <code>fp32</code> master weights and optimizer states over <code>fp16</code>, and check AdamW $\epsilon$.</td>
+              </tr>
+              <tr>
+                <th scope="row">Normal upper ceiling (valley sits clear of crashes)</th>
+                <td data-label="Primary diagnostic">Verify top feasible trials sit separated from crashed runs by a rising U-shaped loss curve (<a href="#what">When an instability matters</a>).</td>
+                <td data-label="First fix to try">No stability fix needed. Keep the interior optimum and invest the next round elsewhere.</td>
+                <td data-label="Escalation &amp; watch-out">Don't bolt on warmup or clipping unnecessarily because extra schedule complexity drags down every sweep (<a href="06-adopting-a-change.html">Part 6</a>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="prose" id="where">
         <h2>Where this fits</h2>
-        <p>Because an instability can show up whenever a sweep's best learning rate sits at its edge, I think of this check as part of every round that tunes the learning rate rather than a separate debugging step. The map below shows where it sits in the Playbook's overall loop.</p>
+        <p>Because an instability can show up whenever a sweep's best learning rate sits jammed against its edge, this check belongs right at the start of reading any study's results.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 8 on the tuning process flowchart</strong>
+            Follow the unhealthy-curves branch from diagnosis through warmup, clipping, and re-running the study.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=8">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="read" data-default-node="r_instab"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
@@ -516,8 +507,6 @@
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
   <script src="../../../assets/blog/js/core/runtime.js"></script>
   <script src="../js/figures/p08-overshoot.js"></script>

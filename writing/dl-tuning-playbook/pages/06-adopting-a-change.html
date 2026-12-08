@@ -12,12 +12,11 @@
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="../css/figures/fig-reruns.css">
   <link rel="stylesheet" href="../css/pages/06-adopting-a-change.css">
 </head>
 <body data-page="pages/06-adopting-a-change.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 6 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 6 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
   <main id="content" class="page">
 
     <header class="post-header">
@@ -26,25 +25,33 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">Notes on the Playbook's section on adopting a change ↗</a>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">Playbook &middot; Adopting a change ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_adopt&amp;post=6">Real gain &amp; complexity?</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_yes&amp;post=6">Launch or keep</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_more&amp;post=6">More to explore?</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=6">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Don't adopt a small validation win off a single lucky seed, and don't wait for ironclad statistical proof either. Rerun both the candidate and baseline across fresh full-randomness seeds, check whether the gain beats run-to-run noise and added complexity, and switch to Bayesian optimization once exploration narrows the space.</p>
+    </aside>
 
     <p class="lede">
-      Suppose a tuning study finishes, its diagnostics pass, and the winner trims validation error by a tenth or two of a point. Should you adopt that change into the baseline? Training the same config twice rarely returns identical validation scores, so the answer rests on signal versus noise. Below I separate training, search, and data variance, quantify selection optimism, measure how reruns narrow error bars, and trace the path from lenient exploration adoption to the final Bayesian optimization run.
+      A tuning study finishes, every diagnostic plot checks out, and your candidate beats the baseline by 0.15 points of validation error. Before folding that tweak into your baseline config, how do you know it didn't just draw a lucky random seed? And once you rerun it a few times, how strong does the evidence actually have to be?
     </p>
-
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Expect an optimistic study winner:</strong> Minimum selection picks lucky seeds; fresh reruns remove selection bias and recover true mean error (<a href="#variance">Where the noise comes from</a>).</li>
-        <li><strong>Vary every seed during reruns:</strong> Sweep fresh initialization, batch shuffle, dropout, and augmentation seeds across $N$ runs, or pair seeds to cut standard error (<a href="#reruns">Rerunning the best trial</a>).</li>
-        <li><strong>Remember search luck stays hidden from reruns:</strong> Repeating a point measures trial variance alone; checking study variance takes dense search or repeating the sweep (<a href="#study-variance">What reruns cannot measure</a>).</li>
-        <li><strong>Adopt leniently inside exploration:</strong> Accept clear improvements after accounting for seed noise unless complexity outweighs the gain, then finish with Bayesian optimization (<a href="#adopt">Making the call</a>).</li>
-      </ul>
-    </aside>
 
     <article class="post-body">
 
@@ -53,15 +60,15 @@
         <h2>Where the noise comes from</h2>
 
         <p data-src="1057-1093">
-          Everyone who trains networks eventually runs into the puzzle opening the Playbook's <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[3]</a></span></cite> <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">section on adopting changes</a>: a candidate beats the current baseline, you repeat the experiment, and the margin vanishes. Godbole et al. organize those random fluctuations into three <dfn data-concept="variance-sources">broad categories of variation</dfn>:
+          Everyone who trains networks eventually runs into the puzzle opening the Playbook's <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">section on adopting changes</a> <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[3]</a></span></cite>. A candidate beats the baseline, you repeat the experiment, and the margin disappears. Training the same config twice rarely returns the same score because random fluctuations enter at three stages, which Godbole et al. split into three <dfn data-concept="variance-sources">broad categories of variation</dfn>.
         </p>
         <ul data-src="1057-1093">
-          <li><strong>Training procedure variance</strong> (also called <a data-concept="trial-variance" href="04-searching-the-space.html#trials">trial variance</a> or retrain variance, <a href="04-searching-the-space.html#trials">Part 4</a>): spread across runs sharing identical hyperparameters under fresh random seeds (weight initialization, batch order, dropout masks, augmentation draws, and parallel reduction order).</li>
-          <li><strong>Hyperparameter search variance</strong> (<a data-concept="study-variance" href="04-searching-the-space.html#trials">study variance</a>): variation induced by the search sequence itself, where rerunning quasi-random exploration on two search seeds chooses two slightly different optima.</li>
-          <li><strong>Data collection and sampling variance</strong> (shortened here to <dfn data-concept="data-variance">data variance</dfn>): variability from finite training/validation/test splits and data sampling.</li>
+          <li><strong>Training procedure variance</strong> (also called <a data-concept="trial-variance" href="04-searching-the-space.html#trials">trial variance</a> or retrain variance, <a href="04-searching-the-space.html#trials">Part 4</a>): spread across runs sharing identical hyperparameters under fresh seeds. This covers initialization, batch shuffle order, dropout masks, augmentation draws, and parallel arithmetic order.</li>
+          <li><strong>Hyperparameter search variance</strong> (<a data-concept="study-variance" href="04-searching-the-space.html#trials">study variance</a>): spread from the search sequence itself, where two quasi-random sweeps on different search seeds pick different best trials.</li>
+          <li><strong>Data collection and sampling variance</strong> (shortened here to <dfn data-concept="data-variance">data variance</dfn>): spread from how examples were generated and split across training, validation, and test sets.</li>
         </ul>
         <p>
-          <a href="#fig-variance-sources" class="figref" data-static-figref="1">Figure 1</a> diagrams what each noise source holds fixed versus varies. That accounting matters later because rerunning a single winner probes only training variance.
+          <a href="#fig-variance-sources" class="figref" data-static-figref="1">Figure 1</a> diagrams what each noise source holds fixed versus varies. Keeping those three buckets separate matters right away because rerunning one winning configuration probes only training variance.
         </p>
       </section>
 
@@ -76,13 +83,13 @@
             <p class="p06-source-name">Training procedure variance</p>
             <p class="p06-source-aka">also trial or retrain variance</p>
             <svg class="p06-svg" viewBox="0 0 240 120" role="img" aria-label="One hyperparameter configuration trained with five seeds gives five different validation errors">
-              <rect class="box" x="8" y="40" width="58" height="34" rx="4"/>
-              <text class="t-ink" x="37" y="61" text-anchor="middle">one h</text>
+              <rect class="box" x="8" y="38" width="58" height="38" rx="4"/>
+              <text class="t-ink" x="37" y="53" text-anchor="middle">one<tspan x="37" dy="14">config</tspan></text>
               <path class="fan" d="M66 57 L128 78 M66 57 L150 78 M66 57 L163 78 M66 57 L181 78 M66 57 L207 78"/>
               <line class="axis" x1="100" y1="96" x2="232" y2="96"/>
               <circle class="run" cx="128" cy="78" r="5"/><circle class="run" cx="150" cy="78" r="5"/><circle class="run" cx="163" cy="78" r="5"/><circle class="run" cx="181" cy="78" r="5"/><circle class="run" cx="207" cy="78" r="5"/>
               <text x="166" y="114" text-anchor="middle">validation error →</text>
-              <text x="37" y="30" text-anchor="middle">5 seeds</text>
+              <text x="37" y="28" text-anchor="middle">5 seeds</text>
             </svg>
             <dl>
               <dt>Varies</dt><dd>The random seed, including initialization, shuffle order, dropout masks, augmentation, and arithmetic order.</dd>
@@ -127,28 +134,28 @@
               <rect class="cell-val" x="100" y="101" width="10" height="10"/><text x="115" y="110">validation</text>
             </svg>
             <dl>
-              <dt>Varies</dt><dd>Which examples go into training, validation and test, and how the training data were generated.</dd>
+              <dt>Varies</dt><dd>Which examples go into training, validation, and test, and how the data were sampled.</dd>
               <dt>Fixed</dt><dd>Everything about the model and its tuning.</dd>
             </dl>
-            <p class="p06-source-tag">Measured by neither. It needs new splits or new data.</p>
+            <p class="p06-source-tag">Requires fresh splits or new data (neither repeat measures it).</p>
           </div>
         </div>
         <p class="fig-caption">
-          The three categories come from the Playbook, while the pictures are sketches with arbitrary positions. The tag under each card names the repeat experiment that varies that source.
+          The three categories come from the Playbook, while the drawings are schematic illustrations with arbitrary point positions. Each bottom tag names the repeat experiment required to measure that source of spread.
         </p>
       </figure>
 
       <section class="prose">
         <p>
-          How large are those sources empirically? While the Playbook gives no general bounds, <cite data-ref="bouthillier2021">Bouthillier et al. (2021) <span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> measured them across five vision and language benchmarks. Resampling data splits was the largest contributor overall, while search variation matched initialization noise on average; on CIFAR-10 VGG11 (~91% accuracy), initialization seed alone showed a standard deviation of 0.23 percentage points.
+          How big are these numbers in real benchmarks? While the Playbook gives no universal bounds, <cite data-ref="bouthillier2021">Bouthillier et al. (2021)&nbsp; <span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> measured each variance component across five vision and language tasks. Resampling data splits was the largest contributor overall, and hyperparameter search variation matched weight initialization noise on average. On CIFAR-10 with VGG11 (around 91% accuracy), varying only the initialization seed already produced a standard deviation of 0.23 percentage points.
         </p>
         <p data-src="1084-1093">
-          This explains the Playbook's warning against paired McNemar-style significance tests conditioned on one fixed validation split. Treating test-set sampling as the only randomness can flag two identical hyperparameter runs trained from different seeds as "significantly different," answering a question about two frozen checkpoints rather than the repeatability of a training pipeline.
+          That breakdown explains why the Playbook warns against paired McNemar significance tests run on a single validation split. Treating test-set sampling as the only source of randomness can flag two runs with identical hyperparameters and different random seeds as statistically different.<span class="sidenote">McNemar's test was built to compare two fixed classifiers on a held-out sample. Applying it to one training run per config treats your single random seed as representative of the entire training procedure, ignoring both trial and study variance.</span> That test only checks whether two frozen checkpoints differ on one fixed example set, whereas you actually want to know whether your training pipeline improves across runs.
         </p>
 
         <h3>Why the best trial looks better than its configuration</h3>
         <p data-src="1094-1100">
-          Variance alone is only half the trap because minimum selection adds downward bias. When several configurations perform similarly near the valley floor, picking the lowest observed validation error favors whichever configuration drew an unusually lucky seed (<a href="#fig-selection-bias" class="figref" data-static-figref="1">Figure 2</a>). Fresh reruns sample unconditioned seeds centered back around that configuration's true average error.
+          Spread alone is only half the problem because minimum selection adds optimistic bias. When several configurations perform similarly near a valley floor, picking the lowest observed validation error favors whichever configuration drew an unusually lucky seed (<a href="#fig-selection-bias" class="figref" data-static-figref="1">Figure 2</a>). Fresh reruns sample unconditioned seeds centered back around that configuration's true average error.
         </p>
       </section>
 
@@ -198,7 +205,7 @@
           <span><i class="k-rerun"></i>rerun of the winner</span>
         </div>
         <p class="fig-caption">
-          A sketch with values chosen for illustration. The ten trials have true errors within 0.08 points of each other, and each is observed once with seed noise of standard deviation 0.1 points. The lowest observed result lies 0.16 points below its own configuration's true error, which is close to the expected bias for ten tied trials worked out in the aside below.
+          An illustrative sketch of ten near-tied trials whose true errors lie within 0.08 points of each other. Each trial is observed once with Gaussian seed noise of standard deviation 0.1 points, so selecting the minimum pulls the winner 0.16 points below its own true error while five fresh reruns average back to it.
         </p>
       </figure>
 
@@ -210,7 +217,7 @@
           </p>
           $$\mathbb{E}\Big[\min_k Y_k\Big] \;\le\; \min_k \mathbb{E}[Y_k] \;=\; \min_k L_k .$$
           <p>
-            Thus the best observed run is optimistic on average. In the boundary case where $K$ configurations tie at $L$ with Gaussian noise of standard deviation $\sigma$, $\mathbb{E}[\min_k Y_k] = L - m_K\,\sigma$, where $m_K$ is the expected maximum of $K$ standard normals:
+            Thus the best observed run is optimistic on average. When $K$ configurations tie at true error $L$ under Gaussian noise of standard deviation $\sigma$, the expected minimum drops to $\mathbb{E}[\min_k Y_k] = L - m_K\,\sigma$. Here $m_K$ is the expected maximum of $K$ standard normals.
           </p>
           <div class="scroll">
             <table>
@@ -220,7 +227,7 @@
             </table>
           </div>
           <p>
-            Taking the Playbook's ImageNet ResNet-50 figure of $\sigma_{\text{trial}} \approx 0.1$ points, ten tied trials inflate the winner by roughly 0.15 points (error reads $-0.15$ low relative to true expectation). Real sweeps spread trials away from ties so bias is smaller; independent reruns draw fresh unconditioned noise with $\mathbb{E}[Y_{\text{rerun}}] = L_k$.
+            At the Playbook's ImageNet ResNet-50 noise level ($\sigma_{\text{trial}} \approx 0.1$ points), ten tied trials inflate the winner by roughly 0.15 points. Real sweeps spread trials away from ties so the bias is smaller, and independent reruns draw fresh unconditioned noise with $\mathbb{E}[Y_{\text{rerun}}] = L_k$.
           </p>
         </details>
       </section>
@@ -229,78 +236,76 @@
       <section class="prose" id="reruns">
         <h2>Rerunning the best trial</h2>
         <p data-src="1094-1100">
-          Since both trial variance and selection bias live in the random seed, rerunning cures both. The Playbook advises: "before adopting a candidate change, consider running the best trial N times to characterize the run-to-run trial variance." You do not need full $N$-seed sweeps on every minor tweak; re-estimate trial variance after major pipeline edits or on high-stakes launches when budgets permit. Bouthillier et al. <cite data-ref="bouthillier2021"><span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> emphasize that varying initialization alone understates variance, so a proper <dfn data-concept="rerun">rerun of the best trial</dfn> must resample shuffle order, data augmentation, and dropout seeds together.
+          Since both trial variance and selection bias live in the random seed, rerunning cures both. The Playbook suggests "running the best trial N times to characterize the run-to-run trial variance" before adopting a change. You don't need $N$-seed sweeps on every minor tweak, since re-estimating variance after major pipeline edits or ahead of high-stakes launches covers most projects. Bouthillier et al. <cite data-ref="bouthillier2021"><span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> also show that varying initialization alone understates variance and gives reruns worth at most two independent pipeline runs. A proper <dfn data-concept="rerun">rerun of the best trial</dfn> therefore resamples batch order, augmentation, and dropout seeds together.
         </p>
         <p>
-          <a href="#fig-gain-noise" class="figref" data-static-figref="1">Figure 3</a> illustrates how seed spread controls detectability. Panel (a) draws baseline and candidate reruns, while panel (b) simulates 400 null differences at $\sigma_{\text{trial}} = 0.1$ points with a $\pm 2\,\mathrm{SE}$ noise band centered at zero.
+          <a href="#fig-gain-noise" class="figref" data-static-figref="1">Figure 3</a> lets you test how seed spread controls detectability. Panel (a) plots baseline and candidate reruns, while panel (b) bins 400 null differences at $\sigma = 0.1$ points alongside a shaded $\pm 2\,\mathrm{SE}$ noise band.
         </p>
       </section>
 
-      <figure class="fig" id="fig-gain-noise" role="group" aria-labelledby="fig-gain-noise-title"
-              data-playbook-quote="Therefore, before adopting a candidate change, consider running the best trial N times to characterize the run-to-run trial variance."
-              data-playbook-src="1094-1100">
+      <figure class="fig" id="fig-gain-noise" role="group" aria-labelledby="fig-gain-noise-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 3</span>
           <span class="fig-title" id="fig-gain-noise-title">How big a gain has to be before seed noise cannot explain it</span>
           <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Raise the runs per configuration and watch the band of noise-only gaps narrow around the observed gap.</p>
+        <p class="fig-task">Raise <strong>Runs per configuration, N</strong> in the dock to narrow the $\pm 2\,\mathrm{SE}$ noise band around the observed-gap line.</p>
         <div class="fig-tutorial" data-figure="fig-gain-noise">
           <div class="fig-tut-step-data" data-label="One run each" data-preset="single-run">
-            Each configuration has one run, with a true gain of 0.15 points and a seed spread of 0.1 points. The observed gap of <span data-num="fig-gain-noise:single-run:gap">0.13</span> points sits inside the band, so seed noise could have produced it.
+            Each configuration has one run, with a true gain of 0.15 points and a seed spread of 0.1 points. The observed gap of <span data-num="fig-gain-noise:single-run:gap">0.13</span> points sits inside the $\pm 0.28$-point band, so seed noise alone could have produced it.
           </div>
           <div class="fig-tut-step-data" data-label="Five runs each" data-preset="five-reruns">
-            With five runs each, the standard error of the gap falls from 0.14 to <span data-num="fig-gain-noise:five-reruns:se-gap">0.06</span> points, a factor of $\sqrt{5}$, and the observed gap of <span data-num="fig-gain-noise:five-reruns:gap">0.15</span> points now lies outside the band.
+            With five runs each, the standard error of the gap falls from <span data-num="fig-gain-noise:default:se-gap">0.14</span> to <span data-num="fig-gain-noise:five-reruns:se-gap">0.06</span> points, a factor of $\sqrt{5}$. The observed gap of <span data-num="fig-gain-noise:five-reruns:gap">0.15</span> points now lies outside the $\pm$<span data-num="fig-gain-noise:five-reruns:band">0.13</span>-point band.
           </div>
           <div class="fig-tut-step-data" data-label="No real gain" data-preset="no-gain">
-            Here the same five runs have no true gain. The gap is <span data-num="fig-gain-noise:no-gain:gap">0.00</span> points and sits in the middle of the band, which is what a change that does nothing looks like after reruns.
+            Here the same five runs have zero true gain. The observed gap shrinks to <span data-num="fig-gain-noise:no-gain:gap">0.00</span> points in the middle of the noise band, which is what an ineffective change looks like after reruns.
           </div>
           <div class="fig-tut-step-data" data-label="Noisier seeds" data-preset="noisy-seeds">
-            Here the seed spread rises to 0.3 points, close to the 0.28 points Bouthillier et al. measured on CIFAR-10 when only the data order varied. With five runs each the band is ±<span data-num="fig-gain-noise:noisy-seeds:band">0.38</span> points, and the true gain of 0.15 points disappears inside it.
+            Raising the seed spread to 0.3 points brings it near the 0.27 points Bouthillier et al. measured on CIFAR-10 when only data order varied. With five runs each, the noise band widens to $\pm$<span data-num="fig-gain-noise:noisy-seeds:band">0.38</span> points and swallows the 0.15-point true gain.
           </div>
           <div class="fig-tut-step-data" data-label="Twenty runs" data-preset="noisy-twenty">
-            Running twenty seeds each at the same spread narrows the band to ±<span data-num="fig-gain-noise:noisy-twenty:band">0.19</span> points, and the observed gap of <span data-num="fig-gain-noise:noisy-twenty:gap">0.20</span> points clears it. Noisy workloads need many more reruns for the same gain.
+            Running twenty seeds each at the same spread shrinks the band back to $\pm$<span data-num="fig-gain-noise:noisy-twenty:band">0.19</span> points, and the observed gap of <span data-num="fig-gain-noise:noisy-twenty:gap">0.20</span> points clears it. Noisier workloads demand far more reruns to confirm the same gain.
           </div>
         </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): At seed 142 with true gain 0.15 points and seed spread $\sigma = 0.10$ points around 23% validation error, a single run per config ($N = 1$) gives baseline 23.20% vs. candidate 23.07% (observed gap 0.13 points), which sits inside the $\pm 0.28$-point ($\pm 2\,\mathrm{SE}$) null noise band. Increasing to $N = 5$ reruns each cuts the standard error by $\sqrt{5}$ to 0.06 points (noise band $\pm 0.13$), putting the 0.15-point sample gap at 2.4 standard errors past zero.</p></noscript>
         <p class="fig-caption">
-          (a) Each run's validation error for the baseline (open circles) and the candidate (filled circles), with each mean marked by a vertical tick. (b) Gaps that seed noise alone produces between two identical configurations with N runs each, together with the band of ±2 standard errors and the observed gap. The runs are synthetic Gaussian draws around 23% error, following the Playbook's ImageNet example, and "Draw again" draws new seeds.
+          (a) Synthetic validation errors around 23% (modeled on the Playbook's ImageNet ResNet-50 example) for the baseline (open gold circles) and candidate (filled blue circles), with dash-dotted ticks marking sample means. (b) Distribution of 400 zero-gain null differences at sample size $N$, showing the shaded $\pm 2\,\mathrm{SE}$ band and red observed-gap line. Loads at $N = 1$, $\sigma = 0.10$, and true gain 0.15 (seed 142). Adjust spread and true gain in the controls above or click <strong>Draw again</strong> for new seeds.
         </p>
         <details class="fig-model">
           <summary>How this toy works</summary>
           <p>
-            Baseline run $k$ draws error $23 + \sigma z_k$ and candidate run $k$ draws $23 - g + \sigma z'_k$ percentage points, where $g$ is true gain and $z_k, z'_k \sim \mathcal{N}(0,1)$. Panel (b) bins 400 null differences $\sigma\sqrt{2/N}\,z$ at width 0.025 around zero; in practice you estimate $\sigma$ directly from reruns (see aside). Default $\sigma = 0.1$ models the Playbook's "$\pm 0.1\%$" ImageNet ResNet-50 retrain variation as a standard deviation (seed 142 sits close to expected spread).
+            Baseline run $k$ draws validation error $23 + \sigma z_k$ and candidate run $k$ draws $23 - g + \sigma z'_k$ percentage points, where $g$ is the true gain and $z_k, z'_k \sim \mathcal{N}(0,1)$. Panel (b) bins 400 null differences $\sigma\sqrt{2/N}\,z$ at bin width 0.025 around zero and draws the $\pm 2\,\mathrm{SE}$ band from the slider's true $\sigma$ (in real experiments you estimate $\sigma$ from sample reruns instead). Raising <strong>Runs per configuration, N</strong> appends new seeds while keeping earlier ones, and default $\sigma = 0.10$ reflects the Playbook's "$\pm 0.1\%$" ImageNet ResNet-50 retrain variation as a standard deviation.
           </p>
         </details>
       </figure>
 
       <section class="prose">
         <p>
-          With one run each ($N=1$), standard error is <span data-num="fig-gain-noise:default:se-gap">0.14</span> points and zero-difference noise routinely spans $\pm$<span data-num="fig-gain-noise:default:band">0.28</span> points, swamping the observed <span data-num="fig-gain-noise:default:gap">0.13</span>-point gain. Moving to <button type="button" class="preset-link" data-figure="fig-gain-noise" data-preset="five-reruns">five runs each</button> pushes the same signal <span data-num="fig-gain-noise:five-reruns:gap-in-se">2.4</span> standard errors past zero.
+          With one run each ($N=1$), the standard error of the difference is <span data-num="fig-gain-noise:default:se-gap">0.14</span> points and zero-difference noise routinely spans $\pm$<span data-num="fig-gain-noise:default:band">0.28</span> points, swamping the observed <span data-num="fig-gain-noise:default:gap">0.13</span>-point gain. Switching to <button type="button" class="preset-link" data-figure="fig-gain-noise" data-preset="five-reruns">five runs each</button> cuts the standard error to <span data-num="fig-gain-noise:five-reruns:se-gap">0.06</span> points and shifts the sample gap to <span data-num="fig-gain-noise:five-reruns:gap">0.15</span> points, pushing it <span data-num="fig-gain-noise:five-reruns:gap-in-se">2.4</span> standard errors past zero.
         </p>
         <p>
-          To quantify that band from real reruns of baseline ($N_{\text{b}}$ runs, mean $\bar{L}_{\text{b}}$, SD $s_{\text{b}}$) and candidate ($N_{\text{c}}$, $\bar{L}_{\text{c}}$, $s_{\text{c}}$), compute:
+          For real reruns of a baseline ($N_{\text{b}}$ runs, sample mean $\bar{L}_{\text{b}}$, sample standard deviation $s_{\text{b}}$) and a candidate ($N_{\text{c}}$, $\bar{L}_{\text{c}}$, $s_{\text{c}}$), you estimate the gap and its standard error directly from the sample statistics,
         </p>
         $$\widehat{\Delta} = \bar{L}_{\text{b}} - \bar{L}_{\text{c}}, \qquad \mathrm{SE}(\widehat{\Delta}) = \sqrt{\frac{s_{\text{b}}^2}{N_{\text{b}}} + \frac{s_{\text{c}}^2}{N_{\text{c}}}} .$$
         <p>
-          With equal counts $N$ and noise $\sigma$, $\mathrm{SE} = \sigma\sqrt{2/N}$, meaning quadrupling compute only halves error bars. As a personal convention in these notes, a gap around two standard errors signals noise alone is an unlikely explanation; the Playbook states its own qualitative adoption rule in <a href="#adopt">Making the call</a>.
+          When both arms run $N$ seeds with noise $\sigma$, the standard error shrinks as $\sigma\sqrt{2/N}$, so halving error bars requires four times as many runs.<span class="sidenote">Paying $4\times$ the compute to cut error bars in half gets painful fast on large models. That's why pairing initialization and shuffle seeds across candidate and baseline runs usually buys far more precision per GPU-hour than running twenty unpaired trials.</span> Using a two-standard-error margin as a working rule of thumb (a convention used throughout these notes, since the Playbook intentionally sets no hard numerical threshold) checks whether seed noise alone could explain the gap before moving on to the adoption decision in <a href="#adopt">Making the call</a>.
         </p>
 
         <details class="math-aside">
           <summary>The standard error of a gap, and paired reruns</summary>
           <p>
-            An average over $N$ independent seeds with standard deviation $\sigma$ has variance $\sigma^2/N$. Independent baseline and candidate batches add variances directly:
+            An average over $N$ independent seeds with standard deviation $\sigma$ has variance $\sigma^2/N$. Independent baseline and candidate batches add variances directly,
           </p>
           $$\operatorname{Var}\big(\bar{L}_{\text{b}} - \bar{L}_{\text{c}}\big) = \frac{\sigma_{\text{b}}^2}{N_{\text{b}}} + \frac{\sigma_{\text{c}}^2}{N_{\text{c}}} .$$
           <p>
-            Substituting sample standard deviations $s_{\text{b}}, s_{\text{c}}$ yields the text formula. When $N$ is tiny (say $N=2$), noisy $s$ gives $\widehat{\Delta}/\mathrm{SE}$ heavier Student-$t$ tails, weakening two-SE bounds.
+            Substituting sample standard deviations $s_{\text{b}}$ and $s_{\text{c}}$ yields the text formula. When $N$ is tiny (such as $N=2$), noisy sample standard deviations give $\widehat{\Delta}/\mathrm{SE}$ heavier Student-$t$ tails, weakening two-SE bounds.
           </p>
           <p>
-            Pairing reruns helps when pipeline seeds share variance: if pair $k$ shares initialization/split seeds with difference $d_k$, compute $\mathrm{SE} = s_d/\sqrt{N}$, where
+            Pairing reruns helps whenever pipeline seeds share variance. If pair $k$ shares initialization or data-split seeds with difference $d_k$, compute $\mathrm{SE} = s_d/\sqrt{N}$, where
           </p>
           $$\operatorname{Var}(d_k) = \sigma_{\text{b}}^2 + \sigma_{\text{c}}^2 - 2\rho\,\sigma_{\text{b}}\sigma_{\text{c}}.$$
           <p>
-            Positive pair correlation ($\rho &gt; 0$) shrinks variance cleanly. Bouthillier et al. advise pairing and estimate 29 paired runs per comparison under their error-rate threshold rule (far more than everyday exploration rounds afford).
+            Positive pair correlation ($\rho &gt; 0$) cuts the difference variance right away. Under their error-rate threshold rule ($\mathbb{P}(A &gt; B) &gt; 0.75$), Bouthillier et al. estimate 29 paired runs per comparison, far more than everyday exploration rounds can afford.
           </p>
         </details>
       </section>
@@ -309,10 +314,10 @@
       <section class="prose" id="study-variance">
         <h2>What reruns cannot measure</h2>
         <p data-src="1069-1083">
-          Reruns measure seed variance cleanly, yet freeze the hyperparameters returned by one search. If the candidate's sweep stumbled close to its true optimum while the baseline's sweep missed slightly, every seed rerun inherits that offset. That is why the Playbook stays "most concerned about study variance when trying to make conclusions that go beyond the level of an individual point in hyperparameters space." On their ImageNet ResNet-50 benchmark (<a href="https://github.com/google-research/tuning_playbook#how-many-trials-are-needed-to-get-good-results-with-quasi-random-search" target="_blank" rel="noopener">FAQ on trial counts ↗</a>), even 20-trial study variation (about 0.3 points SD, inferred from a 0.4-point IQR) exceeds the $\sigma_{\text{trial}} = 0.1$ retrain spread.
+          Reruns measure seed variance directly, yet they freeze the hyperparameters returned by one search. If the candidate's sweep stumbled close to its true optimum while the baseline's sweep missed slightly, every seed rerun inherits that offset. That's why the Playbook warns against ignoring study variance whenever you draw conclusions beyond one hyperparameter point. On their ImageNet ResNet-50 benchmark (<a href="https://github.com/google-research/tuning_playbook#how-many-trials-are-needed-to-get-good-results-with-quasi-random-search" target="_blank" rel="noopener">FAQ on trial counts ↗</a>), 20-trial study variation (about 0.3 points SD, from a 0.4-point IQR) still dwarfs the $\sigma_{\text{trial}} = 0.1$ retrain spread.
         </p>
         <p>
-          <a href="#fig-reruns" class="figref" data-static-figref="1">Figure 4</a> separates those two variances by drawing one search offset per study shared across its reruns. At defaults, the candidate's study scored <span data-num="fig-reruns:default:candidate-offset">0.02</span> above mean versus <span data-num="fig-reruns:default:incumbent-offset">0.17</span> for the baseline, inflating a true 0.20-point gain into an observed <span data-num="fig-reruns:default:gain">0.30</span> $\pm$ <span data-num="fig-reruns:default:se-diff">0.07</span> (<span data-num="fig-reruns:default:gain-in-se">4.1</span> SE). Press "Repeat the study" to expose the search luck five reruns could not see.
+          <a href="#fig-reruns" class="figref" data-static-figref="1">Figure 4</a> separates those two variances by drawing one search offset per study that every rerun shares. At defaults, the candidate's study landed <span data-num="fig-reruns:default:candidate-offset">0.02</span> points worse than its cross-study mean while the baseline's landed <span data-num="fig-reruns:default:incumbent-offset">0.17</span> points worse. That unlucky baseline offset inflates a true 0.20-point gain into an observed <span data-num="fig-reruns:default:gain">0.30</span> $\pm$ <span data-num="fig-reruns:default:se-diff">0.07</span> points (<span data-num="fig-reruns:default:gain-in-se">4.1</span> SE). Press <strong>Repeat the study</strong> to expose the search luck that five reruns hid.
         </p>
       </section>
 
@@ -326,33 +331,33 @@
           <span class="fig-title" id="fig-reruns-title">Rerunning the best trial versus repeating the whole study</span>
           <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Press "Repeat the study" several times and compare the spread of new best trials with the error bar of the reruns.</p>
+        <p class="fig-task">Press <strong>Repeat the study</strong> several times to compare the scatter of new best trials against the candidate reruns' error bar.</p>
         <div class="fig-tutorial" data-figure="fig-reruns">
           <div class="fig-tut-step-data" data-label="Search luck larger" data-preset="playbook" data-t="5">
-            Here the seed spread is 0.1 points and the search spread is 0.3 points. Five reruns give the candidate a tight error bar, but the gain they show (<span data-num="fig-reruns:default:gain">0.30</span> points) includes the baseline study's unlucky placement.
+            Here the seed spread is 0.1 points and the search spread is 0.3 points. Five reruns give the candidate a tight error bar, yet the apparent gain (<span data-num="fig-reruns:default:gain">0.30</span> points) includes the baseline study's unlucky 0.17-point offset.
           </div>
           <div class="fig-tut-step-data" data-label="Equal spreads" data-preset="bouthillier" data-t="5">
-            Both spreads sit at 0.3 points, close to what Bouthillier et al. measured on CIFAR-10 for the data order (0.28 points) and for repeating the search (0.23 to 0.33 points, depending on the algorithm). The gain of <span data-num="fig-reruns:bouthillier:gain">0.21</span> points now has a standard error of <span data-num="fig-reruns:bouthillier:se-diff">0.22</span>, so five reruns cannot separate the configurations.
+            Both spreads sit at 0.3 points, close to what Bouthillier et al. measured on CIFAR-10 for data order (0.27 points) and repeating the search (0.23 to 0.33 points across search rules). The gain of <span data-num="fig-reruns:bouthillier:gain">0.21</span> points now has a standard error of <span data-num="fig-reruns:bouthillier:se-diff">0.22</span>, so five reruns can't separate the configs.
           </div>
           <div class="fig-tut-step-data" data-label="Search luck negligible" data-preset="study-smaller" data-t="5">
-            When the search is dense enough that its sampling variability hardly matters (spread 0.02 points), the observed gain of <span data-num="fig-reruns:study-smaller:gain">0.16</span> ± <span data-num="fig-reruns:study-smaller:se-diff">0.07</span> points agrees with the true 0.2, and repeated studies fall close to the reruns.
+            When a dense search reduces sampling spread to 0.02 points, the observed gain of <span data-num="fig-reruns:study-smaller:gain">0.16</span> $\pm$ <span data-num="fig-reruns:study-smaller:se-diff">0.07</span> points agrees with the true 0.20, and repeated studies cluster right alongside the reruns.
           </div>
         </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With default ImageNet-calibrated spreads ($\sigma_{\text{trial}} = 0.1$, $\sigma_{\text{study}} = 0.3$) and true gain 0.20 points around 23% validation error, five reruns give a candidate mean of 22.81% against a baseline mean of 23.12% (an observed 0.30 $\pm$ 0.07 point gain, inflated by the baseline's 0.17-point study offset). Repeating the full study reveals a much wider $\pm 0.32$-point spread across search draws that rerunning a fixed configuration misses.</p></noscript>
         <p class="fig-caption">
-          Top: candidate reruns with mean and $\pm 1\text{ SE}$. Middle: baseline's five reruns. Bottom: winners of repeated candidate studies. Values are synthetic error points around 23%. Defaults take $\sigma_{\text{trial}} = 0.1$ from the Playbook's $\pm 0.1\%$ variation and $\sigma_{\text{study}} = 0.3$ from Playbook Figure 3's ~0.4-point 20-trial IQR divided by 1.35.
+          Top row: candidate reruns (filled blue circles) with mean and $\pm 1\,\mathrm{SE}$. Middle row: baseline's five reruns (open gold circles). Bottom row: winners of repeated candidate studies (open purple diamonds). Click or press Enter on the bottom row to drop an optional prediction mark. Synthetic error points around 23% load with five candidate reruns under $\sigma_{\text{trial}} = 0.1$ and $\sigma_{\text{study}} = 0.3$ (seed 225). Switch spread regimes above or open <strong>The Playbook's figure</strong> for the empirical ImageNet plot.
         </p>
         <details class="fig-model">
           <summary>How this toy works</summary>
           <p>
-            Configuration $j$ yields error $L_j + u_j + e$, with $L_{\text{b}} = $ <span data-num="fig-reruns:model:incumbent-true">23</span> points for baseline and $L_{\text{c}} = L_{\text{b}} - 0.2$ (a $-0.20$-point change in error) for candidate. Study offset $u_j \sim \mathcal{N}(0, \sigma_{\text{study}}^2)$ draws once per study; seed error $e \sim \mathcal{N}(0, \sigma_{\text{trial}}^2)$ draws fresh per run, echoing Bouthillier et al.'s variance-components model (Eq. 7) with my Gaussian simplification for $u_j$. The simulation caps at <span data-num="fig-reruns:model:limit">60</span> steps from median seed <span data-num="fig-reruns:seed:chosen">225</span> (chosen over <span data-num="fig-reruns:seed:n">1,000</span> seeds).
+            Configuration $j$ yields validation error $L_j + u_j + e$, with $L_{\text{b}} = $ <span data-num="fig-reruns:model:incumbent-true">23</span> points for the baseline and $L_{\text{c}} = L_{\text{b}} - 0.2$ (a $-0.20$-point reduction) for the candidate. The study offset $u_j \sim \mathcal{N}(0, \sigma_{\text{study}}^2)$ draws once per study, while seed noise $e \sim \mathcal{N}(0, \sigma_{\text{trial}}^2)$ draws fresh per run, echoing Bouthillier et al.'s variance-components model (Eq. 7) with a Gaussian approximation for $u_j$. Defaults derive $\sigma_{\text{study}} = 0.3$ from Playbook Figure 3's ~0.4-point 20-trial IQR divided by 1.35. The run caps at <span data-num="fig-reruns:model:limit">60</span> steps from median seed <span data-num="fig-reruns:seed:chosen">225</span> (chosen across <span data-num="fig-reruns:seed:n">1,000</span> seeds).
           </p>
         </details>
       </figure>
 
       <section class="prose">
         <p>
-          Whether search luck enters your conclusion depends on what you claim. To ship one concrete config, seed reruns measure the right uncertainty. To claim a general method beats another when tuned cleanly, confirm dense symmetric searches (<a href="05-reading-the-results.html#density">Part 5</a>) or repeat studies if compute allows. For expensive model or optimizer edits, modern scaling workflows often test candidates on narrow proxy widths parameterized with <strong>$\mu$P</strong> <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[4]</a></span></cite> so multi-seed reruns finish cheaply before zero-shot transfer to full width.
+          Whether search luck matters depends on what you're claiming. If you just want to ship one concrete config, seed reruns measure the exact uncertainty you face. If you're claiming a general method wins when tuned, confirm dense symmetric searches (<a href="05-reading-the-results.html#density">Part 5</a>) or repeat whole studies. For costly architecture or optimizer edits, you can run multi-seed checks cheaply on narrow proxy widths with Maximal Update Parameterization (<strong>$\mu$P</strong>) <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[4]</a></span></cite> before transferring to full width.
         </p>
       </section>
 
@@ -360,17 +365,19 @@
       <section class="prose" id="adopt">
         <h2>Making the call</h2>
         <p data-src="1101-1109">
-          Once seed noise is bounded, how confident must you be? Surprisingly, the Playbook's criterion for <dfn data-concept="adoption">adopting a change</dfn> leans permissive: "demanding complete certainty that something helps isn't the right answer either":
+          Once seed noise is bounded, how confident do you need to be? Surprisingly, the Playbook's rule for <dfn data-concept="adoption">adopting a change</dfn> leans permissive, warning that "demanding complete certainty that something helps isn't the right answer either":
         </p>
         <blockquote class="playbook" data-src="1101-1109">
-          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">on adopting changes ↗</a></span>
           <p>if a new hyperparameter point (or other change) gets a better result than the baseline (taking into account the retrain variance of both the new point and the baseline as best we can), then we probably should adopt it as the new baseline for future comparisons.</p>
         </blockquote>
         <p>
-          That leniency reflects what adoption means inside an iterative loop: the updated config merely seeds the next round rather than shipping permanently. Falsely adopting a zero-gain tweak wastes one exploratory comparison, whereas demanding strict proof on every iteration stalls progress. In a sequential loop, asymmetric costs favor acting on solid provisional evidence.
+          That leniency makes sense once you remember what adoption means inside an iterative tuning loop. Adopting a tweak merely updates the starting baseline for your next exploratory round rather than locking in a final production model. Falsely adopting a zero-gain change wastes one exploratory comparison, whereas demanding ironclad significance at every step stalls momentum.
         </p>
         <p data-src="1109-1110">
-          One guardrail offsets that leniency: "we should only adopt changes that produce improvements that outweigh any complexity they add." Complexity means persistent ongoing drag: extra branching code, new nuisance parameters every later sweep must tune, slower throughput, or higher activation RAM. Gains under a few hundredths of a point rarely pay back another tuned hyperparameter, whereas simplifications that tie on error belong in right away.
+          One sharp guardrail balances that leniency. As the Playbook puts it, "we should only adopt changes that produce improvements that outweigh any complexity they add."
+        </p>
+        <p data-src="1109-1110">
+          Complexity here means persistent engineering and tuning drag, such as extra code branches, new nuisance hyperparameters, slower step latency, or higher activation memory.<span class="sidenote">I've watched plenty of 0.05-point "wins" wreck a codebase's velocity because each one dragged in another hyperparameter. A tiny improvement rarely pays back an extra nuisance axis in every subsequent study, while a simplification that matches baseline error belongs in immediately.</span> Tiny gains under a few hundredths of a point rarely pay back another nuisance axis, whereas simplifications that tie on error belong in your baseline right away.
         </p>
       </section>
 
@@ -378,7 +385,7 @@
       <section class="prose" id="after">
         <h2>After exploration concludes</h2>
         <p data-src="1111-1145">
-          Everything above serves exploration, where rounds build insight. Once rounds reveal which knobs move validation loss and bracket their best regions (<a href="#fig-final-study" class="figref" data-static-figref="1">Figure 5</a>), the Playbook switches to producing <dfn data-concept="final-study">a single best configuration</dfn> (<a href="https://github.com/google-research/tuning_playbook#after-exploration-concludes" target="_blank" rel="noopener">after exploration ↗</a>).
+          Everything so far serves exploration, where rounds teach you how the problem behaves. Once rounds bracket the key hyperparameters and their good ranges (<a href="#fig-final-study" class="figref" data-static-figref="1">Figure 5</a>), the Playbook switches to a <dfn data-concept="final-study">final study</dfn> for one best configuration (<a href="https://github.com/google-research/tuning_playbook#after-exploration-concludes" target="_blank" rel="noopener">after exploration ↗</a>).
         </p>
       </section>
 
@@ -396,7 +403,7 @@
           <div>Learn which hyperparameters matter, and over what ranges.</div>
           <div class="p06-ph-final">Produce one best configuration to launch or use.</div>
           <div class="p06-ph-row">Search algorithm</div>
-          <div><a data-concept="quasi-random" href="04-searching-the-space.html#coverage">Quasi-random search</a>, which keeps the plots easy to interpret.</div>
+          <div><a data-concept="quasi-random" href="04-searching-the-space.html#quasi-random">Quasi-random search</a>, which keeps the plots easy to interpret.</div>
           <div class="p06-ph-final"><a data-concept="adaptive-search" href="04-searching-the-space.html#why-not-bo">Bayesian optimization</a>, for example <a href="https://github.com/google/vizier" target="_blank" rel="noopener">Open-Source Vizier ↗</a>.</div>
           <div class="p06-ph-row">Search space</div>
           <div>Revised from round to round as the plots reveal its problems.</div>
@@ -406,25 +413,25 @@
           <div class="p06-ph-final">As large a tuning budget as possible.</div>
         </div>
         <div class="p06-then">
-          <div><strong>Handle divergent trials</strong>If the space holds a non-trivial volume of diverging points, use an optimizer that handles them. Vizier can mark them infeasible.</div>
-          <div><strong>Then consider the test set</strong>Check test performance. Fold the validation set into training only for a workload with no future launches.</div>
+          <div><strong>Handle divergent trials.</strong>If the space still holds diverging points, use an optimizer that marks them infeasible (such as Vizier's constraint handling).</div>
+          <div><strong>Then consider the test set.</strong>Check held-out test performance, and fold validation into training only for one-off fixed datasets with no future launches.</div>
         </div>
         <p class="fig-caption">
-          Summary comparing Playbook exploration against final exploitation. Search space and budget structure follow the incremental loop covered in <a href="01-the-tuning-loop.html">Part 1</a>.
+          Comparison between Playbook exploration rounds and final exploitation, summarizing the shift in search algorithm, bounds, and trial budget after <a href="01-the-tuning-loop.html">Part 1</a>'s incremental loop finishes.
         </p>
       </figure>
 
       <section class="prose" id="worked-adoption">
         <p data-src="1111-1145">
-          Switching search tools matches the goal shift. Quasi-random search excels while building axis plots and re-scoring objectives (<a href="04-searching-the-space.html#why-not-bo">Part 4</a>); once exploration ends, turn optimization over to Bayesian search.
+          Switching search algorithms matches that shift in objective. Quasi-random search excels when you need clean axis plots and balanced comparisons (<a href="04-searching-the-space.html#why-not-bo">Part 4</a>), whereas Bayesian optimization takes over once you only want the lowest possible final error.
         </p>
         <p data-src="1125-1145">
-          Mind two final details before launching the grand sweep. First, handle infeasible runs properly: if divergences still occur inside the refined box, configure your Bayesian tool to mark NaN or extreme-loss trials infeasible using constraint handling such as <cite data-ref="gelbart2014">Gelbart et al. (2014) <span class="cit-num"><a href="#ref-gelbart2014">[2]</a></span></cite> (supported in Vizier depending on configuration). Second, evaluate your held-out test set at the end, folding the validation set into final training only for one-off workloads without future tuning rounds (such as fixed competitions).
+          Mind two last details before launching that grand sweep. First, if divergences still appear inside your refined search box, configure your Bayesian optimizer to mark NaN or extreme-loss runs infeasible using constraint handling such as <cite data-ref="gelbart2014">Gelbart et al. (2014)&nbsp; <span class="cit-num"><a href="#ref-gelbart2014">[2]</a></span></cite> (supported in Vizier). Second, evaluate your held-out test set once at the end.<span class="sidenote">Folding validation back into training data feels tempting when you want every last example, though you immediately forfeit your ability to score future models against that benchmark. Save it strictly for frozen one-off deliverables.</span> Only fold the validation split into final training for one-off workloads that won't see future tuning rounds, such as fixed competitions.
         </p>
 
         <h3>Worked example: candidate versus baseline across all six steps</h3>
         <p>
-          Below is how the six adoption checks play out on a synthetic candidate run (calibrated to the $\sigma_{\text{trial}} = 0.1$ setup in <a href="#fig-gain-noise" class="figref" data-static-figref="1">Figure 3</a> and <a href="#fig-reruns" class="figref" data-static-figref="1">Figure 4</a>) before folding a change into the baseline:
+          The table below traces how the six adoption checks play out on a synthetic candidate edit. It uses the $\sigma_{\text{trial}} = 0.1$ setup from <a href="#fig-gain-noise" class="figref" data-static-figref="1">Figure 3</a> alongside the study-offset warning from <a href="#fig-reruns" class="figref" data-static-figref="1">Figure 4</a>.
         </p>
         <div class="scroll">
           <table>
@@ -438,40 +445,40 @@
             </thead>
             <tbody>
               <tr>
-                <th scope="row">1. Initial winner gap</th>
-                <td>Single winner vs baseline ($N = 1$ each)</td>
-                <td>Baseline 23.20%, Candidate 23.07% ($\Delta = +0.13$ pts, $\mathrm{SE} = 0.14$)</td>
-                <td>Inside $\pm 0.28$ noise band; too weak to decide alone</td>
+                <th scope="row">1. Initial winner gap.</th>
+                <td>Single winner vs. baseline ($N = 1$ each).</td>
+                <td>Baseline 23.20%, candidate 23.07% ($\Delta = +0.13$ pts, $\mathrm{SE} = 0.14$).</td>
+                <td>Inside $\pm 0.28$ noise band, so one run is too noisy.</td>
               </tr>
               <tr>
-                <th scope="row">2. Seed reruns</th>
-                <td>$N = 5$ fresh full-randomness seeds each</td>
-                <td>Candidate drops to $-0.15$ pts ($\Delta = +0.15$, $\mathrm{SE} = 0.06$, $2.4\,\mathrm{SE}$)</td>
-                <td>Clears 2-SE seed check; selection optimism removed</td>
+                <th scope="row">2. Seed reruns.</th>
+                <td>$N = 5$ fresh full-randomness seeds each.</td>
+                <td>Baseline 23.06%, candidate 22.91% ($\Delta = +0.15$ pts, $\mathrm{SE} = 0.06$, $2.4\,\mathrm{SE}$).</td>
+                <td>Clears 2-SE seed check as selection bias washes out.</td>
               </tr>
               <tr>
-                <th scope="row">3. Noise regime check</th>
-                <td>Check if $\sigma_{\text{trial}}$ rose (e.g., to $0.3$) or use pairing</td>
-                <td>Unpaired $N=5$ loses power; paired tests need up to $29$ runs in <cite data-ref="bouthillier2021"><span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite></td>
-                <td>Pair data-order/init seeds whenever budget is tight</td>
+                <th scope="row">3. Noise regime check.</th>
+                <td>Check if $\sigma_{\text{trial}}$ rose (e.g., to $0.3$) or pair seeds.</td>
+                <td>Unpaired $N=5$ drops to $0.8\,\mathrm{SE}$, while <cite data-ref="bouthillier2021"><span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> requires up to $29$ paired runs.</td>
+                <td>Pair data-order and init seeds when compute is tight.</td>
               </tr>
               <tr>
-                <th scope="row">4. Study-luck check</th>
-                <td>Inspect candidate &amp; baseline density/edges (<a href="05-reading-the-results.html">Part 5</a>)</td>
-                <td>Dense 20-trial search ($\sigma_{\text{study}} \approx 0.3$); verify balanced baseline window</td>
-                <td>Avoids $0.17$-pt baseline under-tuning artifact</td>
+                <th scope="row">4. Study-luck check.</th>
+                <td>Audit search density and bounds (<a href="05-reading-the-results.html">Part 5</a>).</td>
+                <td>Dense 20-trial search ($\sigma_{\text{study}} \approx 0.3$) with balanced baseline bounds.</td>
+                <td>Avoids artifacts like <a href="#fig-reruns" class="figref" data-static-figref="1">Figure 4</a>'s $0.17$-pt baseline offset.</td>
               </tr>
               <tr>
-                <th scope="row">5. Scale/complexity audit</th>
-                <td>Count added hyperparameters &amp; compute cost (or $\mu$P proxy stability)</td>
-                <td>1 scalar weight decay added; step time $+0\%$, 0 extra code branches</td>
-                <td>Gain justifies one tunable nuisance knob</td>
+                <th scope="row">5. Complexity audit.</th>
+                <td>Count extra hyperparameters and step cost (or $\mu$P check).</td>
+                <td>1 scalar weight decay added with $+0\%$ step time and 0 new branches.</td>
+                <td>Validated $+0.15$-pt gain justifies one nuisance parameter.</td>
               </tr>
               <tr>
-                <th scope="row">6. Adoption call</th>
-                <td>Apply Playbook lenient update rule</td>
-                <td>Net $+0.15$ pts at low drag; beats noise floor cleanly</td>
-                <td>Adopt into new baseline; keep Bayesian final run for end of exploration</td>
+                <th scope="row">6. Adoption call.</th>
+                <td>Apply the Playbook's sequential update rule.</td>
+                <td>Net $+0.15$ pts at minimal drag, well above seed noise.</td>
+                <td>Adopt into baseline, saving final Bayesian tuning for last.</td>
               </tr>
             </tbody>
           </table>
@@ -482,65 +489,78 @@
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
         <p>
-          Follow these six steps whenever a candidate beats the baseline; source tags distinguish Playbook rules from conventions added in these notes.
+          Walk through six checks whenever a candidate beats your current baseline:
         </p>
-        <ol class="practice-steps">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 9M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.7L4 15M4 20v-5h5"/></svg></span>
-            <div>
-              <h3>Rerun the best trial and the baseline <span class="practice-step-src">Playbook; Bouthillier et al.</span></h3>
-              <p>Train each $N$ times across fresh seeds varying initialization, batch order, augmentation, and dropout. Reuse recent trial-variance estimates if pipeline noise stayed unchanged.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16M8 7v10M16 7v10"/></svg></span>
-            <div>
-              <h3>Compare the gap with its standard error <span class="practice-step-src">This post</span></h3>
-              <p>Compute $\mathrm{SE} = \sqrt{s_{\text{b}}^2/N_{\text{b}} + s_{\text{c}}^2/N_{\text{c}}}$. A margin past two standard errors resists seed noise; discount un-rerun study winners for minimum-selection optimism.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></span>
-            <div>
-              <h3>Check the search behind each configuration <span class="practice-step-src">This post</span></h3>
-              <p>To support general claims beyond one config pair, confirm dense symmetric studies in <a href="05-reading-the-results.html">Part 5</a> or repeat the search when budget allows.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 8h14M6 16l-2-8h4zM18 16l-2-8h4z"/></svg></span>
-            <div>
-              <h3>Weigh the complexity <span class="practice-step-src">Playbook</span></h3>
-              <p>Adopt only when validated gains clearly outweigh added code paths, extra nuisance hyperparameters, step latency, or memory pressure.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span>
-            <div>
-              <h3>Adopt without demanding certainty <span class="practice-step-src">Playbook</span></h3>
-              <p>If the candidate beats the baseline after weighing both retrain variances, make it the new baseline and let later rounds retest it.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>
-            <div>
-              <h3>When exploration ends, run one final study <span class="practice-step-src">Playbook</span></h3>
-              <p>Deploy Bayesian optimization across your narrowed space with full trial budget, mark infeasible points cleanly, and evaluate on the held-out test set afterward.</p>
-            </div>
-          </li>
-        </ol>
+        <ul class="practice-list">
+          <li><strong>Rerun both configurations across all random seeds.</strong> Train candidate and baseline $N$ times while varying initialization, shuffle order, augmentation, and dropout together (<a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">Playbook ↗</a>), reusing recent variance estimates only when pipeline noise hasn't shifted.</li>
+          <li><strong>Measure the mean gap against its standard error.</strong> Compute $\mathrm{SE} = \sqrt{s_{\text{b}}^2/N_{\text{b}} + s_{\text{c}}^2/N_{\text{c}}}$, discount single-run study winners for minimum-selection bias, and treat roughly two standard errors as your working threshold against seed noise.</li>
+          <li><strong>Check search density before generalizing.</strong> Confirm both arms received balanced search ranges and dense sampling (<a href="05-reading-the-results.html">Part 5</a>), repeating whole studies when making claims about a method rather than one checkpoint.</li>
+          <li><strong>Weigh gains against ongoing complexity drag.</strong> Reject narrow improvements that add branching logic, extra nuisance hyperparameters, slower step times, or memory pressure, and adopt equal-error simplifications immediately (<a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Adopt provisionally without demanding certainty.</strong> Inside exploration, fold solid evidence into the baseline and let subsequent rounds keep retesting it instead of stalling for perfection.</li>
+          <li><strong>Run one final Bayesian sweep after exploration ends.</strong> Narrow the search box around your best region, maximize budget with infeasible-trial constraints, and check the held-out test set at the end (<a href="https://github.com/google-research/tuning_playbook#after-exploration-concludes" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+        </ul>
+
+        <h3>Adoption thresholds across noise and compute regimes</h3>
+        <p>
+          How many reruns and how much evidence you require shifts with noise level and run cost:
+        </p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Situation</th>
+                <th scope="col">Reruns &amp; seed pairing</th>
+                <th scope="col">Study &amp; complexity audit</th>
+                <th scope="col">Decision rule</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cheap tweak, low seed noise ($\sigma_{\text{trial}} \approx 0.1$ pts)</th>
+                <td data-label="Reruns &amp; seed pairing">$N = 3$ to $5$ full-randomness seeds on candidate and baseline.</td>
+                <td data-label="Study &amp; complexity audit">Verify balanced baseline sweep and check for added nuisance settings.</td>
+                <td data-label="Decision rule">Adopt once the mean margin clears roughly $2\,\mathrm{SE}$, knowing later rounds will retest it.</td>
+              </tr>
+              <tr>
+                <th scope="row">Noisy workload or tight budget ($\sigma_{\text{trial}} \ge 0.3$ pts)</th>
+                <td data-label="Reruns &amp; seed pairing">Pair initialization, shuffle, and augmentation across $N \ge 5$ runs.</td>
+                <td data-label="Study &amp; complexity audit">Confirm top trials sit away from search bounds (<a href="05-reading-the-results.html#boundaries">Part 5</a>).</td>
+                <td data-label="Decision rule">Treat sub-0.2-point gaps as inconclusive until you add reruns or test a larger edit.</td>
+              </tr>
+              <tr>
+                <th scope="row">Expensive architecture or optimizer edit</th>
+                <td data-label="Reruns &amp; seed pairing">Run multi-seed checks on a narrow $\mu$P proxy <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[4]</a></span></cite>, then verify at full width.</td>
+                <td data-label="Study &amp; complexity audit">Audit extra code branches, activation RAM, and new nuisance settings.</td>
+                <td data-label="Decision rule">Reject tiny gains that slow throughput or burden every sweep, and keep simplifications at parity.</td>
+              </tr>
+              <tr>
+                <th scope="row">End of exploration (final config)</th>
+                <td data-label="Reruns &amp; seed pairing">Rerun the final Bayesian winner across seeds and check the test set once.</td>
+                <td data-label="Study &amp; complexity audit">Tighten bounds around the best basin and maximize budget with infeasible constraints <cite data-ref="gelbart2014"><span class="cit-num"><a href="#ref-gelbart2014">[2]</a></span></cite>.</td>
+                <td data-label="Decision rule">Ship the validated winner, folding validation into training only for frozen one-off datasets.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="prose" id="where">
         <h2>Where this fits</h2>
         <p>
-          Adopting an improvement closes one Playbook round and promotes the new baseline for the next. In <a href="07-training-horizon.html">Part 7</a> you relax a knob held constant across every study so far: training duration itself.
+          Adopting an improvement closes one Playbook round and promotes the new baseline for the next. In <a href="07-training-horizon.html">Part 7</a> you relax a hyperparameter held constant across every study so far, the training duration itself.
         </p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 6 on the tuning process flowchart</strong>
+            Follow how adoption checks loop back to the next exploration round or switch to final Bayesian tuning.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=6">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="decide" data-default-node="d_adopt"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023)&nbsp; <span class="cit-num"><a href="#ref-playbook">[3]</a></span></cite>.</p>
         <ol id="reflist"><li id="ref-bouthillier2021">Xavier Bouthillier, Pierre Delaunay, Mirko Bronzi, Assya Trofimov, Brennan Nichyporuk, Justin Szeto, Nazanin Mohammadi Sepahvand, Edward Raff, Kanika Madan, Voleti Vikram, Samira Ebrahimi Kahou, Vincent Michalski, Tal Arbel, Chris Pal, Gael Varoquaux, Pascal Vincent (2021). <a href="https://arxiv.org/abs/2103.03098" target="_blank" rel="noopener">Accounting for Variance in Machine Learning Benchmarks</a>. Proceedings of Machine Learning and Systems (MLSys 2021).</li><li id="ref-gelbart2014">Michael A. Gelbart, Jasper Snoek, Ryan P. Adams (2014). <a href="https://arxiv.org/abs/1403.5607" target="_blank" rel="noopener">Bayesian Optimization with Unknown Constraints</a>. Proceedings of the 30th Conference on Uncertainty in Artificial Intelligence (UAI 2014).</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-yang2022">Greg Yang, Edward J. Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki, Weizhu Chen, Jianfeng Gao (2022). <a href="https://arxiv.org/abs/2203.03466" target="_blank" rel="noopener">Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer</a>. arXiv:2203.03466.</li></ol>
       </section>
 
@@ -563,8 +583,6 @@
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
   <script src="../../../assets/blog/js/core/runtime.js"></script>
   <script src="../js/figures/f7-1-reruns.js"></script>

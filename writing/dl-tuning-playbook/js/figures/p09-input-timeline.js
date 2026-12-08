@@ -187,7 +187,7 @@
     /* the meter: share of time the accelerator computes */
     var mx = labelW, mw = plotW, pct = Math.round(s.busy * 100);
     text(svg, phone ? mx : labelW - 10, meterY + (phone ? -6 : 12), 'Accelerator busy', 'p09-tl-meter-name', phone ? 'start' : 'end');
-    var barY = phone ? meterY : meterY;
+    var barY = meterY;
     svgEl('rect', { x: mx, y: barY, width: mw, height: 16, rx: 3, 'class': 'p09-tl-meter-track' }, svg);
     svgEl('rect', { x: mx, y: barY, width: Math.max(2, mw * s.busy), height: 16, rx: 3, 'class': 'p09-tl-meter-fill' }, svg);
     var inside = mw * s.busy > 150;
@@ -210,24 +210,6 @@
     var waitTxt = s.meanWait < 0.5 ? 'After the first batch, no step waits for input.'
       : 'Each step waits about ' + Math.round(s.meanWait) + ' ms for its batch.';
     return 'The accelerator is busy ' + Math.round(s.busy * 100) + '% of the time, at ' + s.rate.toFixed(1) + ' steps per second. ' + waitTxt;
-  }
-
-  function table(s) {
-    var rows = s.steps.slice(0, 12).map(function (st, i) {
-      var b = s.batches[i];
-      return { key: st.key, step: i + 1, worker: b.worker + 1, ready: Math.round(b.end), start: Math.round(st.start), wait: Math.round(st.wait) };
-    });
-    return {
-      columns: [
-        { key: 'step', label: 'Step' },
-        { key: 'worker', label: 'Input worker' },
-        { key: 'ready', label: 'Batch ready (ms)' },
-        { key: 'start', label: 'Step starts (ms)' },
-        { key: 'wait', label: 'Accelerator waited (ms)' }
-      ],
-      rows: rows,
-      caption: 'The first 12 steps for the current settings. A step starts when the previous step has ended and its batch is ready.'
-    };
   }
 
   function quantities(s) {
@@ -253,7 +235,6 @@
       apply: simulate,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

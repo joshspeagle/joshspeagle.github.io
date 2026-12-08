@@ -5,21 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>Choosing the batch size · Notes on the Deep Learning Tuning Playbook</title>
-  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's advice on batch size: why it sets training speed and cost, how time per step and steps needed depend on it, epoch versus step budgets, and why a new batch size needs retuning.">
+  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's guide to batch size: why batch size governs training speed rather than peak validation score, how to benchmark throughput by doubling, how gradient noise shapes step counts, why epoch and step budgets flip rankings, and why changing batch size means retuning.">
   <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
   <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
   <link rel="stylesheet" href="../../../assets/css/fonts.css">
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="../css/figures/fig-doubling.css">
   <link rel="stylesheet" href="../css/figures/fig-training-time.css">
   <link rel="stylesheet" href="../css/figures/fig-budgets.css">
   <link rel="stylesheet" href="../css/pages/03-batch-size.css">
 </head>
 <body data-page="pages/03-batch-size.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 3 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 3 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
 
   <main id="content" class="page">
     <header class="post-header">
@@ -28,224 +27,179 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <span><a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size" target="_blank" rel="noopener">Notes on the Playbook's section on choosing the batch size ↗</a></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size" target="_blank" rel="noopener">Playbook &middot; Choosing the batch size ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=s_batch&amp;post=3">Sweep batch sizes</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_bottle&amp;post=3">Throughput doubles?</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_ready&amp;post=3">Lock batch size</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=3">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Don't sweep batch size to chase higher validation accuracy. Pick the largest batch size up to your hardware throughput plateau, because batch size governs speed while retuning learning rate, regularization, and step count keeps final quality intact.</p>
+    </aside>
 
     <p class="lede">
-      The batch size is one of the first numbers fixed on a new project, tempting many teams to sweep it like a learning rate and pick whichever validates best. The Playbook rejects that framing: once other hyperparameters adjust and training runs long enough, batch size governs how fast you reach a result rather than its ceiling. That turns the question into hardware saturation, step count, and compute cost. Here I trace that argument from the invariance evidence, through latency and gradient noise, into budgets and retuning.
+      You bump the batch size from 64 to 2,048 to speed up a slow training job, and validation accuracy drops right away. Naturally, it looks like small batches generalize better. Almost always, though, that drop happens because your script kept the same epoch count and learning rate, starving the run of update steps while stepping with stale optimizer settings. Once those settings adjust, batch size becomes a question of hardware speed and compute budget.
     </p>
-
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Optimize speed, not peak score:</strong> With retuned optimizer settings and enough steps, larger batches match small-batch validation quality (<a href="#controls">What the batch size controls</a>).</li>
-        <li><strong>Measure hardware limits by doubling:</strong> Sweep powers of two until memory fails, fix pipeline bottlenecks first, and drop sizes past the throughput plateau (<a href="#feasible">Time per step</a>).</li>
-        <li><strong>Know saturation versus noise scale:</strong> Fastest training sits near saturation or critical batch size; modern runs hit high token batches using <code>bf16</code> and accumulation across parallel shards (<a href="#training-time">Wall-clock time</a>).</li>
-        <li><strong>Retune after every batch change:</strong> Scaling rules only center a fresh sweep, and BatchNorm needs a decoupled statistics size (<a href="#retuning">Retuning</a>).</li>
-      </ul>
-    </aside>
 
     <article class="post-body">
 
       <!-- ============ 1. What batch size controls ============ -->
       <section class="prose" id="controls">
         <h2>What the batch size controls</h2>
-        <p>
-          The Playbook states its position in two sentences. Batch size "governs the training speed and shouldn't be used to directly tune the validation set performance", and "often, the ideal batch size will be the largest batch size supported by the available hardware" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. That claim rests on a vital condition: Godbole et al. expect <dfn data-concept="batch-for-speed">the same final performance from any batch size</dfn> only when learning rate, regularization, and training steps are retuned for each candidate.
+        <p data-src="189-212">
+          The Playbook takes a clear stance in its <a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size" target="_blank" rel="noopener">batch-size section</a>. Batch size "governs the training speed and shouldn't be used to directly tune the validation set performance," and "often, the ideal batch size will be the largest batch size supported by the available hardware" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. That claim comes with one essential condition. Godbole and colleagues expect <dfn data-concept="batch-for-speed">the same final performance from any batch size</dfn> only when learning rate, regularization, and training steps are retuned for each candidate.
         </p>
-        <p>
-          Most of that evidence traces to Shallue et al. <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>, who retuned every batch size across models, optimizers, and datasets. They write: "We find no evidence that larger batch sizes degrade out-of-sample performance." The Playbook's FAQ reports "no convincing evidence that the batch size affects the maximum achievable validation performance." Both state an empirical absence across tested benchmarks rather than a universal theorem.
+        <p data-src="2014-2026">
+          Most of that evidence traces to Shallue et al. <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>, who retuned every batch size across models, optimizers, and datasets, writing that "we find no evidence that larger batch sizes degrade out-of-sample performance". Similarly, the Playbook's <a href="https://github.com/google-research/tuning_playbook#why-shouldnt-the-batch-size-be-tuned-to-directly-improve-validation-set-performance" target="_blank" rel="noopener">FAQ on batch size</a> reports "no convincing evidence that the batch size affects the maximum achievable validation performance". Both statements report an empirical absence across tested benchmarks. That makes invariance a strong practical baseline while leaving room for future exceptions.
         </p>
-        <p>
-          Wait: that claim clashes with common experience whenever raising the batch size hurts validation error. The Playbook agrees that "changing the batch size <em>without changing any other details of the training pipeline</em> will often affect the validation set performance," usually because two settings stay fixed by mistake:
+        <p data-src="197-205">
+          At first glance, that advice clashes with everyday experience because raising batch size in a real script often hurts validation error.<span class="sidenote">This is why the "small batches generalize better" folklore sticks around so stubbornly. Changing batch size alone in a typical script really does worsen the next validation curve. It feels like a physical law until you restore the lost gradient steps and re-sweep the learning rate.</span> The Playbook agrees that "changing the batch size <em>without changing any other details of the training pipeline</em> will often affect the validation set performance" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. Two settings usually stay frozen by accident when teams double the batch size:
         </p>
         <ul>
-          <li><strong>The number of epochs.</strong> Scripts configured for fixed epochs (dataset passes) keep total examples $E$ constant. As batch size $B$ grows, update steps $S = E/B$ fall in proportion, halving optimization steps per doubling. Hoffer et al. <cite data-ref="hoffer2017"><span class="cit-num"><a href="#ref-hoffer2017">[3]</a></span></cite> showed that this large-batch gap "stems from the relatively small number of updates rather than the batch size," closing it by matching update counts and scaling the learning rate.</li>
-          <li><strong>The learning rate and regularization.</strong> A learning rate tuned at $B = 64$ rarely suits $B = 2{,}048$, because averaging more examples stabilizes the gradient enough for larger steps (<a href="#scaling">Steps needed</a> explains why). The Playbook highlights optimizer and regularization settings as tightly coupled to batch size.</li>
+          <li><strong>The number of epochs.</strong> Scripts configured for fixed epochs (complete passes through the training set) hold total examples $E$ constant. As batch size $B$ doubles, optimizer updates $S = E / B$ get cut in half. Hoffer et al. <cite data-ref="hoffer2017"><span class="cit-num"><a href="#ref-hoffer2017">[3]</a></span></cite> showed that this large-batch gap "stems from the relatively small number of updates rather than the batch size". They closed the gap by matching update counts and scaling the learning rate.</li>
+          <li><strong>The learning rate and regularization.</strong> A learning rate tuned at $B = 64$ rarely fits $B = 2{,}048$. Averaging over more examples reduces gradient variance, letting you take larger steps, while weaker gradient noise often shifts how much explicit regularization you need (<a href="#retuning">Section 6</a> covers retuning in detail).</li>
         </ul>
-      </section>
-
-      <figure class="schematic" id="fig-batch-myth" role="group" aria-labelledby="fig-batch-myth-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 1</span>
-          <span class="fig-title" id="fig-batch-myth-title">A batch-size sweep with and without retuning</span>
-          <span class="chip">Sketch</span>
-        </figcaption>
-        <div class="p03-cards">
-          <div class="p03-card tone-data">
-            <h4>(a) Same learning rate, same number of epochs</h4>
-            <svg viewBox="0 0 320 180" role="img" aria-label="Validation error rises with batch size when the learning rate and epoch count are held fixed">
-              <rect x="44" y="12" width="262" height="126" fill="var(--surface)" stroke="var(--grid)"/>
-              <line x1="44" y1="112" x2="306" y2="112" stroke="var(--ink-3)" stroke-dasharray="4 3"/>
-              <text x="300" y="131" text-anchor="end">best achievable</text>
-              <path d="M 60 111 L 96 110 L 132 107 L 168 99 L 204 84 L 240 62 L 276 36" fill="none" stroke="var(--data)" stroke-width="3"/>
-              <g fill="var(--data)"><circle cx="60" cy="111" r="4.5"/><circle cx="96" cy="110" r="4.5"/><circle cx="132" cy="107" r="4.5"/><circle cx="168" cy="99" r="4.5"/><circle cx="204" cy="84" r="4.5"/><circle cx="240" cy="62" r="4.5"/><circle cx="276" cy="36" r="4.5"/></g>
-              <text x="60" y="156" text-anchor="middle">32</text><text x="168" y="156" text-anchor="middle">256</text><text x="276" y="156" text-anchor="middle">2,048</text>
-              <text x="175" y="175" text-anchor="middle" class="lab">batch size (log scale)</text>
-              <text x="14" y="75" text-anchor="middle" class="lab" transform="rotate(-90 14 75)">validation error</text>
-              <text x="60" y="34" class="lab-data">fewer steps, stale η</text>
-            </svg>
-            <p>Each doubling halves the steps and keeps a learning rate tuned for the smallest batch.</p>
-          </div>
-          <div class="p03-card tone-model">
-            <h4>(b) Retuned at each batch size, enough steps</h4>
-            <svg viewBox="0 0 320 180" role="img" aria-label="Validation error is flat across batch sizes when each run is retuned and trained long enough">
-              <rect x="44" y="12" width="262" height="126" fill="var(--surface)" stroke="var(--grid)"/>
-              <line x1="44" y1="112" x2="306" y2="112" stroke="var(--ink-3)" stroke-dasharray="4 3"/>
-              <text x="300" y="131" text-anchor="end">best achievable</text>
-              <path d="M 60 110 L 96 111 L 132 110 L 168 111 L 204 110 L 240 111 L 276 110" fill="none" stroke="var(--model)" stroke-width="3"/>
-              <g fill="var(--model)"><circle cx="60" cy="110" r="4.5"/><circle cx="96" cy="111" r="4.5"/><circle cx="132" cy="110" r="4.5"/><circle cx="168" cy="111" r="4.5"/><circle cx="204" cy="110" r="4.5"/><circle cx="240" cy="111" r="4.5"/><circle cx="276" cy="110" r="4.5"/></g>
-              <text x="60" y="156" text-anchor="middle">32</text><text x="168" y="156" text-anchor="middle">256</text><text x="276" y="156" text-anchor="middle">2,048</text>
-              <text x="175" y="175" text-anchor="middle" class="lab">batch size (log scale)</text>
-              <text x="14" y="75" text-anchor="middle" class="lab" transform="rotate(-90 14 75)">validation error</text>
-              <text x="175" y="70" text-anchor="middle" class="lab-model">same error at every batch size</text>
-            </svg>
-            <p>Learning rate and regularization are retuned for each batch size, and each run gets the steps it needs.</p>
-          </div>
-        </div>
-        <p class="fig-caption">
-          A schematic of the pattern Shallue et al. <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite> report, with illustrative points in place of measurements. In panel (a) the batch size is confounded with the number of updates and with a mistuned learning rate, while panel (b) removes both confounds and the apparent effect of batch size disappears.
-        </p>
-      </figure>
-
-      <section class="prose">
-        <p>
-          If batch size primarily controls speed, its payoff is practical. As the Playbook notes, faster training fits deeper sweeps into a fixed wall-clock window and speeds up iteration cycles. To reason cleanly about speed, write <dfn data-concept="training-time">training time</dfn> as step latency times step count:
+        <p data-src="260-267">
+          Once batch size is treated as a speed parameter, faster training lets you fit deeper tuning sweeps into the same wall-clock window. To analyze speed systematically, write total training time as step latency times step count
         </p>
         <div class="math-block">
           $$T(B) \;=\; \htmlClass{math-col-third}{t_{\text{step}}(B)} \times \htmlClass{math-col-fourth}{S(B)}.$$
         </div>
         <p>
-          This split helps because hardware fixes step latency while gradient statistics govern step count. Next you examine both factors in turn.
+          That split helps because hardware sets $t_{\text{step}}(B)$, while gradient noise sets $S(B)$. Next I examine each factor in turn.
         </p>
       </section>
 
       <!-- ============ 2. Time per step ============ -->
       <section class="prose" id="feasible">
         <h2>Time per step on real hardware</h2>
-        <p>
-          Before optimizing speed on a workload, you must measure which batch sizes fit on your accelerator (GPU or TPU) and how fast each step runs. Two hardware ceilings set these bounds: memory and parallelism.
+        <p data-src="214-241">
+          Before optimizing speed, you need to know which batch sizes fit on your accelerator (GPU or TPU) and how long each step takes. <dfn data-concept="time-per-step">Time per step</dfn> (step latency) and memory consumption are governed by two physical ceilings:
         </p>
         <ul>
-          <li><strong>Memory sets an upper limit.</strong> Accelerators hold static tensors (model weights, gradients, and optimizer states, where AdamW stores two <code>fp32</code> moments per weight) regardless of batch size. Under modern mixed precision, forward and backward passes typically compute in <code>bf16</code> while optimizer states stay in <code>fp32</code>, halving activation memory per example relative to full precision. Because activation memory still scales linearly with $B$, exceeding device RAM triggers an out-of-memory failure. As the Playbook notes, exact limits remain "difficult to calculate ... without running, or at least compiling, the full training program."</li>
-          <li><strong>Parallel hardware saturates.</strong> Accelerators vectorize across examples in a batch, leaving compute units idle at tiny batch sizes so doubling $B$ barely lengthens step time. Once hardware saturates, doubling $B$ doubles step latency. <dfn data-concept="throughput">Training throughput</dfn> ($B / t_{\text{step}}$ examples per second) therefore doubles initially before flattening at peak hardware bandwidth. In the Playbook's words: "When the accelerators aren't yet saturated, if the batch size doubles, the training throughput should also double (or at least nearly double)."</li>
+          <li><strong>Memory sets an upper bound.</strong> Devices hold static tensors (weights, gradients, and optimizer states, where AdamW stores two <code>fp32</code> moments per parameter) independent of $B$. Under mixed precision, forward and backward passes usually run in <code>bf16</code> while optimizer states stay in <code>fp32</code>, halving activation memory per example. Activation tensors still grow linearly with $B$, so exceeding device RAM triggers an out-of-memory crash. Because compiler layouts vary, exact limits remain "difficult to calculate ... without running, or at least compiling, the full training program" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.</li>
+          <li><strong>Parallel hardware saturates.</strong> Accelerators vectorize across examples in a batch. When $B$ is small, compute units sit partially idle, so doubling $B$ barely lengthens step time and <dfn data-concept="throughput">training throughput</dfn> ($B / t_{\text{step}}$ examples per second) nearly doubles. Once compute units saturate, doubling $B$ doubles step latency and throughput levels off (<a href="#fig-hardware" class="figref" data-static-figref="1">Figure 1</a>).</li>
         </ul>
       </section>
 
-      <figure class="schematic" id="fig-hardware" role="group" aria-labelledby="fig-hardware-title"
-              data-playbook-quote="For a given model and optimizer, there will typically be a range of batch sizes supported by the available hardware. The limiting factor is usually accelerator memory. ... When the accelerators aren't yet saturated, if the batch size doubles, the training throughput should also double (or at least nearly double). Equivalently, the time per step should be constant (or at least nearly constant) as the batch size increases."
-              data-playbook-src="214-250"
-              data-playbook-caption="The Playbook on feasible batch sizes and throughput.">
+      <figure class="schematic" id="fig-hardware" role="group" aria-labelledby="fig-hardware-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 2</span>
+          <span class="fig-num" data-static-fignum="1">Figure 1</span>
           <span class="fig-title" id="fig-hardware-title">Memory and time per step on a toy accelerator</span>
-          <span class="chip">Interactive toy model</span>
+          <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Drag the batch-size slider, or press − and +, and watch the memory bar and the point on the time-per-step curve.</p>
+        <p class="fig-task">Drag the Batch size slider, or press − and +, to watch memory and step time.</p>
         <div class="p03-controls"></div>
         <div class="p03-canvas"></div>
         <p class="p03-readout" aria-live="polite"></p>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): On a 16 GB toy device with 4 GB of static state and 2.5 MB of activations per example, batch sizes up to 4,096 fit (using 14.2 GB) while 8,192 overflows at 24.5 GB. Step latency stays near 0.1 s at small batches, bends upward around saturation at 512, and reaches 0.20 s at the default batch size of 1,024 (6.56 GB, 5,040 examples per second).</p></noscript>
         <p class="fig-caption">
-          Toy illustration with synthetic constants: 4 GB static state, 2.5 MB activations per example on a 16 GB device, and $t_0 = 0.1$ s latency saturating near batch size 512 (giving 4,096 as the largest fitting power of two). Real thresholds depend on precision, model architecture, and interconnect, though the flat-then-rising curve shape matches the Playbook.
+          Synthetic accelerator toy using 4 GB static state and 2.5 MB activations per example on a 16 GB device. Latency starts at $t_0 = 0.1$ s and saturates near $B = 512$, making 4,096 the largest fitting power of two. Opens at batch size 1,024, which uses 6.56 of 16 GB and takes 0.20 s per step (5,040 examples per second). Real thresholds depend on architecture, precision, and interconnect, though the flat-then-rising curve shape holds generally.
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>Memory is modeled as $4\text{ GB} + 2.5\,B\text{ MB}$, and noise-free step time as $t_{\text{step}}(B) = 0.1\,(1 + (B/512)^4)^{1/4}\text{ s}$. Treat both constants as stylized placeholders illustrating activation-bound memory and smooth compute saturation rather than measurements from a specific GPU.</p>
+          <p>Memory is modeled as $4\text{ GB} + 2.5\,B\text{ MB}$, and noise-free step time is $t_{\text{step}}(B) = 0.1\,(1 + (B/512)^4)^{1/4}\text{ s}$. Treat both constants as stylized placeholders illustrating activation-bound memory and smooth compute saturation rather than measurements from a specific GPU.</p>
         </details>
       </figure>
 
       <section class="prose">
-        <p>
-          Because memory limits vary across compilers and kernels, the Playbook recommends finding them empirically via <dfn data-concept="doubling-procedure">a doubling procedure</dfn>: benchmark brief runs across powers of two until one fails for memory, logging throughput throughout. Two outcomes require immediate fixes:
+        <p data-src="221-250">
+          Since memory limits depend on kernels and compiler memory reuse, the Playbook recommends finding them empirically via <dfn data-concept="doubling-procedure">a doubling procedure</dfn> in its <a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">feasible-batch-size guide</a>. Run short benchmarks across increasing powers of two ($8, 16, 32, \dots$) until a run hits an out-of-memory error, logging throughput throughout. Two findings call for immediate action:
         </p>
         <ul>
-          <li><strong>Throughput fails to double before saturation.</strong> This signals <dfn data-concept="bottleneck">a pipeline bottleneck</dfn>, "such as I/O or synchronization between compute nodes," which the authors advise diagnosing before moving on.</li>
-          <li><strong>Throughput stops rising.</strong> Keep only batch sizes up to peak saturation, "even if a larger batch size is supported by the hardware," since throughput gains drive batch-size speedups.</li>
+          <li><strong>Throughput fails to double before saturation.</strong> An early ceiling signals <dfn data-concept="bottleneck">a pipeline bottleneck</dfn>, "such as I/O or synchronization between compute nodes," which the Playbook advises fixing before tuning further.</li>
+          <li><strong>Throughput stops climbing.</strong> Keep only batch sizes up to peak saturation, "even if a larger batch size is supported by the hardware," because throughput gains drive the speedups from larger batches.</li>
         </ul>
       </section>
 
       <figure class="fig has-scrubber" id="fig-doubling" role="group" aria-labelledby="fig-doubling-title"
-              data-shows="throughput,time-per-step,doubling-procedure,bottleneck,gradient-accumulation"
-              data-playbook-quote="The easiest solution is usually to run training jobs at different batch sizes (e.g. increasing powers of 2) for a small number of steps until one of the jobs exceeds the available memory. For each batch size, we should train for long enough to get a reliable estimate of the training throughput."
-              data-playbook-src="221-256"
-              data-playbook-caption="The Playbook's procedure for finding the feasible batch sizes.">
+              data-shows="throughput,time-per-step,doubling-procedure,bottleneck,gradient-accumulation">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 3</span>
+          <span class="fig-num" data-static-fignum="1">Figure 2</span>
           <span class="fig-title" id="fig-doubling-title">The doubling procedure</span>
           <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Press ▶ to replay the <span data-num="fig-doubling:default:runs">11</span> benchmark runs. Then drag the green vertical line to a batch size and read the gain of each doubling below the plot.</p>
+        <p class="fig-task">Press Replay to step through the <span data-num="fig-doubling:default:runs">11</span> runs, then drag the teal line to read each gain.</p>
 
         <div class="fig-tutorial" data-figure="fig-doubling">
           <div class="fig-tut-step-data" data-label="Below saturation" data-preset="saturating" data-params="{&quot;mark&quot;:256}">
-            The line is at batch size 256. Every run up to here sits on the dotted line of perfect doubling, so each doubling of the batch size doubled the throughput and the time per step stayed constant.
+            The line sits at batch size 256. Every run up to this point follows the dotted line of perfect doubling, so each doubling of batch size doubled throughput while step time stayed flat.
           </div>
           <div class="fig-tut-step-data" data-label="The chosen batch size" data-preset="saturating" data-params="{&quot;mark&quot;:1024}">
-            At 1,024 the points have left the dotted line and bent toward the accelerator's peak. The doubling from 512 to 1,024 still raised throughput by 14%, and the doubling to 2,048 added 1%, so 1,024 is the largest batch size worth considering.
+            At 1,024 the points bend away from the dotted line toward the accelerator's peak. Doubling from 512 to 1,024 still raised throughput by 14%, whereas doubling to 2,048 added 1%, making 1,024 the largest batch size worth keeping.
           </div>
           <div class="fig-tut-step-data" data-label="The memory limit" data-preset="saturating" data-params="{&quot;mark&quot;:4096}">
-            At 4,096 the throughput is no higher than at 1,024, and the next run, at 8,192, failed for memory (the cross on the axis). Batch sizes from 2,048 to 4,096 fit but give no speedup.
+            At 4,096 throughput is no higher than at 1,024, and the next run at 8,192 failed for memory (marked by the cross on the axis). Batch sizes from 2,048 to 4,096 fit in memory yet add no speedup.
           </div>
           <div class="fig-tut-step-data" data-label="A slow input pipeline" data-preset="input-limited" data-params="{&quot;mark&quot;:256}">
-            The input-limited preset reruns the procedure with a data loader that delivers at most 2,000 examples per second. Throughput stops at 256, far below the accelerator's peak, which points to a bottleneck in the pipeline.
+            The "input pipeline limited" preset caps data loading at 2,000 examples per second. Throughput hits that ceiling at batch size 256, well below the accelerator's peak, flagging an input bottleneck.
           </div>
         </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Across 11 power-of-two runs from 8 to 8,192 on the saturating accelerator, throughput doubles proportionally up to 256. It gains 14% from 512 to 1,024, gains 1% from 1,024 to 2,048, and crashes out of memory at 8,192, selecting 1,024 under a 10% gain rule. Under the input-pipeline-limited preset (capped at 2,000 examples/s), throughput stalls early at batch size 256.</p></noscript>
 
         <p class="fig-caption">
-          Throughput against batch size on log axes, with one short benchmark run per point. The dotted line is perfect doubling, and the cross at <span data-num="fig-doubling:default:failed-batch">8,192</span> marks the out-of-memory failure. The selection rule keeps the largest batch size reached by doublings that each raised throughput by at least <span data-num="fig-doubling:model:threshold">10%</span>.
+          Measured throughput against batch size on log axes, loaded on <strong>saturating accelerator</strong> at chosen batch size <span data-num="fig-doubling:default:mark">1,024</span>. Every doubling up to 1,024 gained at least <span data-num="fig-doubling:default:gain-to-mark">14%</span>, while 2,048 added only <span data-num="fig-doubling:default:gain-next">1%</span>. The dotted line marks perfect doubling, and the cross at <span data-num="fig-doubling:default:failed-batch">8,192</span> shows out-of-memory failure. Our rule selects the largest batch whose preceding doublings each gained at least <span data-num="fig-doubling:model:threshold">10%</span>, while <strong>input pipeline limited</strong> caps loading at 2,000 examples/s.
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>Noise-free step latency is $t_{\text{step}}(B) = t_0\,\big(1 + (B / B_{\text{sat}})^k\big)^{1/k}$ with $t_0 =$ <span data-num="fig-doubling:model:t0">0.1</span> s, saturation batch size $B_{\text{sat}} =$ <span data-num="fig-doubling:model:saturation-batch">512</span>, and sharpness $k =$ <span data-num="fig-doubling:model:sharpness">4</span> (peak <span data-num="fig-doubling:model:peak-throughput">5,120</span> examples/s). The input-limited preset caps throughput at <span data-num="fig-doubling:model:input-limit">2,000</span> examples/s, batches above <span data-num="fig-doubling:model:memory-limit">4,096</span> run out of memory, and runs carry <span data-num="fig-doubling:model:noise-sd">2%</span> log-normal noise (seed <span data-num="fig-doubling:seed:chosen">120</span>). The 10% gain rule is my own threshold separating real speedups from jitter.</p>
+          <p>Noise-free step latency is $t_{\text{step}}(B) = t_0\,\big(1 + (B / B_{\text{sat}})^k\big)^{1/k}$ with $t_0 =$ <span data-num="fig-doubling:model:t0">0.1</span> s, saturation batch size $B_{\text{sat}} =$ <span data-num="fig-doubling:model:saturation-batch">512</span>, and sharpness $k =$ <span data-num="fig-doubling:model:sharpness">4</span>. That gives a peak of <span data-num="fig-doubling:model:peak-throughput">5,120</span> examples/s. The "input pipeline limited" preset caps throughput at <span data-num="fig-doubling:model:input-limit">2,000</span> examples/s, batches above <span data-num="fig-doubling:model:memory-limit">4,096</span> run out of memory, and runs carry <span data-num="fig-doubling:model:noise-sd">2%</span> log-normal noise (seed <span data-num="fig-doubling:seed:chosen">120</span>). The 10% gain rule is my own threshold separating real speedups from measurement jitter.</p>
         </details>
       </figure>
 
       <section class="prose">
         <p>
-          On the saturating accelerator, doublings up to $B =$ <span data-num="fig-doubling:default:mark">1,024</span> raised throughput by at least <span data-num="fig-doubling:default:gain-to-mark">14%</span> while the next added only <span data-num="fig-doubling:default:gain-next">1%</span>, stopping there. With <button type="button" class="preset-link" data-figure="fig-doubling" data-preset="input-limited">input pipeline limited</button>, throughput stalls at <span data-num="fig-doubling:input-limited:plateau">2,000</span> examples/s from $B =$ <span data-num="fig-doubling:input-limited:mark">256</span> upward. An early flat ceiling like that tells you the data loader cannot feed the accelerator.
+          Look at the contrast in <a href="#fig-doubling" class="figref" data-static-figref="1">Figure 2</a>. On the saturating accelerator, doublings up to $B =$ <span data-num="fig-doubling:default:mark">1,024</span> raise throughput by at least <span data-num="fig-doubling:default:gain-to-mark">14%</span>, while the jump to 2,048 adds only <span data-num="fig-doubling:default:gain-next">1%</span>, so the sweep stops at 1,024. Switch to <button type="button" class="preset-link" data-figure="fig-doubling" data-preset="input-limited">input pipeline limited</button> and throughput hits a flat ceiling at <span data-num="fig-doubling:input-limited:plateau">2,000</span> examples/s from $B =$ <span data-num="fig-doubling:input-limited:mark">256</span> upward. That early plateau tells you the data loader is starving the compute units (<a href="09-pipeline-practice.html#pipeline">Part 9</a> shows how to profile and fix input stalls).
         </p>
-        <p>
-          What if you need effective batches past single-device memory? <dfn data-concept="gradient-accumulation">Gradient accumulation</dfn> sums gradients across sequential micro-batches before stepping the optimizer. On fixed hardware, the Playbook warns against it because sequential passes "simulate a larger batch size than the hardware can support and therefore does not provide any throughput benefits." Modern large-scale pre-training uses accumulation for a different reason: Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> show that critical batch size grows with token budget $D$, so multi-million-token optimizer steps often exceed per-replica activation memory even across parallel shards. Accumulation lets you match that target optimization batch size cleanly, yet speedup still requires adding parallel accelerators rather than accumulating longer on the same device. Finally, re-benchmark whenever model, precision, or optimizer states change.
+        <p data-src="251-256">
+          What if your target optimization batch size exceeds single-device memory? <dfn data-concept="gradient-accumulation">Gradient accumulation</dfn> sums gradients across several sequential micro-batches before updating weights. On fixed hardware, the Playbook advises against it because sequential micro-batches "simulate a larger batch size than the hardware can support and therefore does not provide any throughput benefits" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.<span class="sidenote">On a single GPU, gradient accumulation won't speed up wall-clock time because four micro-batches of 16 still take four forward-backward passes per step. Teams reach for accumulation when an optimizer like AdamW needs a multi-million-token batch that won't fit across the cluster replicas at once.</span> Modern pre-training runs use accumulation anyway for optimization reasons. Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> show that critical batch size grows with token budget $D$, so multi-million-token updates often outgrow per-replica activation memory even across sharded GPUs. Accumulation matches that optimization batch size, while actual speedups still require adding parallel devices. Remember to re-run the doubling check whenever the model, precision, or optimizer changes.
         </p>
       </section>
 
       <!-- ============ 3. Steps needed ============ -->
       <section class="prose" id="scaling">
         <h2>Steps needed fall, then level off</h2>
-        <p>
-          The second factor is how many steps are needed to hit a fixed validation score once hyperparameters adjust. Shallue et al. <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite> mapped this "steps to result" curve across diverse tasks, finding three universal regimes: "an initial period of perfect scaling ... where the steps needed to achieve the error goal halves for each doubling of the batch size," a bend of "diminishing returns," and "maximal data parallelism where additional parallelism provides no benefit whatsoever." They "never saw the number of steps to reach a goal validation error increase when the batch size was increased." The Playbook calls that halving region <dfn data-concept="perfect-scaling">perfect scaling</dfn> and takes monotonicity as a rule of thumb, while remembering it remains an empirical regularity rather than a guarantee.
+        <p data-src="268-285">
+          Next comes $S(B)$, the number of steps needed to reach a fixed validation score once optimizer settings retune. Shallue et al. <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite> measured this curve across architectures and datasets, observing three regimes everywhere. Runs begin with "an initial period of perfect scaling ... where the steps needed to achieve the error goal halves for each doubling of the batch size," pass through "diminishing returns," and end in "maximal data parallelism where additional parallelism provides no benefit whatsoever" <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>. Across thousands of experiments, they "never saw the number of steps to reach a goal validation error increase when the batch size was increased" <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>. The Playbook calls that initial halving slope <dfn data-concept="perfect-scaling">perfect scaling</dfn> and adopts monotonicity as a working rule, while treating it as an empirical regularity rather than a guarantee.
         </p>
         <p>
-          Why does the curve bend? Every step uses a stochastic gradient estimated from $B$ examples, whose estimation variance scales as $1/B$. While sampling noise dominates, taking one step with twice the batch size buys nearly as much progress as two smaller steps. Once the gradient estimate sharpens past noise, adding more examples stops shrinking curvature error and step count hits a floor. McCandlish et al. <cite data-ref="mccandlish2018"><span class="cit-num"><a href="#ref-mccandlish2018">[5]</a></span></cite> turn that variance argument into the quantitative model I use throughout the rest of this post.
+          Why does the curve flatten? Each mini-batch gradient averages $B$ examples, so its sampling variance shrinks as $1 / B$. When sampling noise dominates curvature error, doubling $B$ buys almost two small steps' worth of progress per update. Once the batch gradient tracks the true full-data direction closely, extra examples stop cutting optimization error and step count bottoms out. McCandlish et al. <cite data-ref="mccandlish2018"><span class="cit-num"><a href="#ref-mccandlish2018">[5]</a></span></cite> turn that variance trade-off into the quantitative model used in <a href="#fig-noise" class="figref" data-static-figref="1">Figure 3</a> and the rest of this post.
         </p>
       </section>
 
-      <figure class="schematic" id="fig-noise" role="group" aria-labelledby="fig-noise-title"
-              data-playbook-quote="E.g. Doubling the batch size might halve the total number of steps required. This is called perfect scaling. Perfect scaling holds for all batch sizes up to a critical batch size, beyond which one achieves diminishing returns. Eventually, increasing the batch size no longer reduces the number of training steps (but never increases it)."
-              data-playbook-src="276-285"
-              data-playbook-caption="The Playbook on steps against batch size. The gradient-noise mechanism in this figure is McCandlish et al.'s (2018), added by these notes.">
+      <figure class="schematic" id="fig-noise" role="group" aria-labelledby="fig-noise-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 4</span>
+          <span class="fig-num" data-static-fignum="1">Figure 3</span>
           <span class="fig-title" id="fig-noise-title">What a larger batch gains per step and loses per example</span>
-          <span class="chip">Interactive toy model</span>
+          <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Drag the batch size and compare the spread of the gradient estimates with the two bars.</p>
+        <p class="fig-task">Drag the Batch size slider to compare mini-batch gradient spread against the two bars.</p>
         <div class="p03-controls"></div>
         <div class="p03-canvas"></div>
         <p class="p03-readout" aria-live="polite"></p>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): At the default batch size of 32 with noise scale 128, mini-batch gradient estimates scatter widely around the true gradient, yielding 20% single-step efficiency and 80% per-example efficiency (5× minimum steps and 1.25× minimum examples). At B = 128 both bars cross at 50%, and by B = 1,024 single-step progress reaches 89% while per-example efficiency drops to 11%.</p></noscript>
         <p class="fig-caption">
-          Arrows in (a) draw 24 synthetic mini-batch gradients around a fixed true direction with noise scale $B_{\text{noise}} = 128$ (dashed arrows exceed the panel bounds). Bars in (b) plot McCandlish et al.'s best single-step progress per step, $1/(1 + B_{\text{noise}}/B)$, and per example, $1/(1 + B/B_{\text{noise}})$, crossing at 50% when $B = B_{\text{noise}}$.
+          Panel (a) draws 24 synthetic mini-batch gradients around a fixed true direction at noise scale $B_{\text{noise}} = 128$ (dashed arrows clip at the panel bounds). Panel (b) plots McCandlish et al.'s optimal single-step progress per step, $1/(1 + B_{\text{noise}}/B)$, and per example, $1/(1 + B/B_{\text{noise}})$, crossing at 50% when $B = B_{\text{noise}}$. Opens at batch size 32 (20% per step and 80% per example, needing 5× minimum steps and 1.25× minimum examples).
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>Panel (a) draws 24 fixed-seed isotropic Gaussian vectors in 2D whose variance scales inversely with $B$ around a unit signal vector $G = (1, 0)$ at $B_{\text{noise}} = 128$. Panel (b) evaluates the exact quadratic formulas $1/(1 + 128/B)$ and $1/(1 + B/128)$. Treat this as single-step local intuition: real optimization spans many coupled steps where curvature and noise co-evolve.</p>
+          <p>Panel (a) draws 24 fixed-seed isotropic Gaussian vectors in 2D whose variance scales inversely with $B$ around a unit signal vector $G = (1, 0)$ at $B_{\text{noise}} = 128$. Panel (b) evaluates the exact quadratic formulas $1/(1 + 128/B)$ and $1/(1 + B/128)$. Treat this as single-step local intuition because real optimization spans coupled steps where curvature and noise co-evolve.</p>
         </details>
       </figure>
 
       <section class="prose">
         <p>
-          Turning single-step progress into a total run length leads to McCandlish et al.'s curve linking steps $S$ and examples $E$ to reach a fixed target at batch size $B$ (their Eq. 2.11):
+          Integrating single-step progress over training gives McCandlish et al.'s trade-off between steps $S$ and examples $E$ required to hit a target score at fixed batch size $B$ (their Eq. 2.11)
         </p>
         <div class="math-block">
           $$\begin{aligned}
@@ -254,376 +208,300 @@
           \end{aligned}$$
         </div>
         <p>
-          Here $S_{\min}$ is the asymptotic large-batch step floor, $E_{\min}$ is the small-batch data floor, and $B_{\text{crit}} = E_{\min}/S_{\min}$ is the <dfn data-concept="critical-batch-size">critical batch size</dfn>. Larger $B$ cuts step counts yet increases total examples trained. At $B = B_{\text{crit}}$, both steps and examples sit at twice their theoretical minimums, a point McCandlish et al. call "a natural compromise between time and compute."
+          Here $S_{\min}$ is the large-batch step floor, $E_{\min}$ is the small-batch data floor, and $B_{\text{crit}} = E_{\min} / S_{\min}$ is the <dfn data-concept="critical-batch-size">critical batch size</dfn>. Raising $B$ cuts steps needed while increasing total examples processed. Right at $B = B_{\text{crit}}$, both steps and examples sit at twice their theoretical minimums, which McCandlish et al. call "a natural compromise between time and compute" <cite data-ref="mccandlish2018"><span class="cit-num"><a href="#ref-mccandlish2018">[5]</a></span></cite>.
         </p>
 
         <details class="math-aside">
           <summary>Where the noise scale comes from</summary>
           <p>
-            The second-order derivation is brief. Let $G$ be the full-data gradient, $H$ the Hessian, and $\Sigma$ the per-example gradient covariance. Averaging over a mini-batch of size $B$, a step $\eta$ moves the expected loss by
+            A second-order Taylor expansion around one step makes the noise scale explicit. Let $G$ be the full-data gradient, $H$ the loss Hessian, and $\Sigma$ the per-example gradient covariance. Averaging over a mini-batch of size $B$, a step $\eta$ moves expected loss by
           </p>
-          $$\Delta L(\eta) \approx -\eta\,|G|^2 + \tfrac{1}{2}\,\eta^2\left(G^{\top} H G + \frac{\operatorname{tr}(H\Sigma)}{B}\right).$$
+          <div class="math-block">
+            $$\Delta L(\eta) \approx -\eta\,|G|^2 + \tfrac{1}{2}\,\eta^2\left(G^{\top} H G + \frac{\operatorname{tr}(H\Sigma)}{B}\right).$$
+          </div>
           <p>
-            Minimizing over $\eta$ recovers McCandlish et al.'s Eqs. 2.6 and 2.7:
+            Minimizing that quadratic over $\eta$ yields McCandlish et al.'s Eqs. 2.6 and 2.7
           </p>
-          $$\eta^{\star}(B) = \frac{\eta_{\max}}{1 + B_{\text{noise}}/B},$$
-          $$\Delta L^{\star}(B) = \frac{\Delta L_{\max}}{1 + B_{\text{noise}}/B},$$
+          <div class="math-block">
+            $$\eta^{\star}(B) = \frac{\eta_{\max}}{1 + B_{\text{noise}}/B}, \qquad \Delta L^{\star}(B) = \frac{\Delta L_{\max}}{1 + B_{\text{noise}}/B}.$$
+          </div>
           <p>
-            where $\eta_{\max} = |G|^2 / G^{\top} H G$ and $B_{\text{noise}} = \operatorname{tr}(H\Sigma)/G^{\top} H G$ (their Eq. 2.8). When $H$ is near isotropic, this reduces to $B_{\text{simple}} = \operatorname{tr}(\Sigma)/|G|^2$ (Eq. 2.9), measurable online during training. Remember the derivation's scope: it is local to one quadratic step, assumes an optimal step size, and "says nothing about generalization."
+            Here $\eta_{\max} = |G|^2 / G^{\top} H G$ and $B_{\text{noise}} = \operatorname{tr}(H\Sigma) / G^{\top} H G$ (their Eq. 2.8). When $H$ is near isotropic, this reduces to $B_{\text{simple}} = \operatorname{tr}(\Sigma) / |G|^2$ (Eq. 2.9), which you can estimate online from batch gradients. Remember the derivation's scope. It applies locally to one quadratic step at optimal step size and "says nothing about generalization" <cite data-ref="mccandlish2018"><span class="cit-num"><a href="#ref-mccandlish2018">[5]</a></span></cite>.
           </p>
         </details>
 
         <p>
-          Papers also attach "critical batch size" to different landmarks along the same curve (<a href="#fig-regimes" class="figref" data-static-figref="1">Figure 5</a>); the numerical boundaries below apply algebra to McCandlish et al.'s curve:
+          Different papers attach "critical batch size" to different landmarks along the same curve (<a href="#fig-regimes" class="figref" data-static-figref="1">Figure 4</a>). Applying explicit tolerances to McCandlish et al.'s hyperbola separates the three conventions so you can compare them side by side:
         </p>
         <ul>
-          <li><strong>The Playbook</strong> places it at the end of perfect scaling: "Perfect scaling holds for all batch sizes up to a critical batch size, beyond which one achieves diminishing returns." Pinning that bend on a smooth curve needs a threshold; Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> define it where steps exceed perfect scaling by 20%, which falls at $B_{\text{crit}}/5$ on $S(B)$.</li>
-          <li><strong>McCandlish et al.</strong> define $B_{\text{crit}}$ at the knee itself, where doubling the batch saves 25% of steps.</li>
-          <li><strong>Shallue et al.</strong> name the step-floor transition the "maximum useful batch size." Defining "near the floor" as within 10% of $S_{\min}$ locates it at $10\,B_{\text{crit}}$.</li>
+          <li><strong>The Playbook</strong> places it at the end of perfect scaling, where "perfect scaling holds for all batch sizes up to a critical batch size, beyond which one achieves diminishing returns" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. Pinning that bend on a smooth curve requires a threshold, so Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> mark where steps exceed perfect scaling by 20%, falling at $B_{\text{crit}} / 5$ on $S(B)$.</li>
+          <li><strong>McCandlish et al.</strong> define $B_{\text{crit}}$ at the middle of the knee, where doubling the batch saves 25% of remaining steps.</li>
+          <li><strong>Shallue et al.</strong> call the step-floor transition the "maximum useful batch size". Defining "near the floor" as within 10% of $S_{\min}$ locates that boundary at $10\,B_{\text{crit}}$.</li>
         </ul>
         <p>
-          For consistency, I keep $B_{\text{crit}}$ in McCandlish et al.'s sense across this post, writing $B_{\text{noise}}$ for single-step noise scale, $B_{\text{sat}}$ for hardware saturation, and "end of perfect scaling" for the Playbook's landmark.
+          Throughout this post I keep $B_{\text{crit}}$ in McCandlish et al.'s sense and write $B_{\text{noise}}$ for the single-step noise scale. I use $B_{\text{sat}}$ for hardware saturation and refer to the Playbook's landmark as the end of perfect scaling.
         </p>
       </section>
 
       <figure class="schematic" id="fig-regimes" role="group" aria-labelledby="fig-regimes-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 5</span>
+          <span class="fig-num" data-static-fignum="1">Figure 4</span>
           <span class="fig-title" id="fig-regimes-title">Three regimes of steps against batch size</span>
           <span class="chip">Schematic</span>
         </figcaption>
         <div class="p03-canvas"></div>
         <ul class="p03-legend">
-          <li><strong>$B_{\text{crit}}/5$:</strong> steps are 20% above perfect scaling (Zhang et al. 2024's definition of the critical batch size).</li>
+          <li><strong>$B_{\text{crit}}/5$:</strong> steps sit 20% above perfect scaling (Zhang et al. 2024's critical batch size).</li>
           <li><strong>$B_{\text{crit}}$:</strong> twice the minimum steps and twice the minimum examples (McCandlish et al.).</li>
-          <li><strong>$10\,B_{\text{crit}}$:</strong> steps within 10% of the floor, where further doublings change little.</li>
+          <li><strong>$10\,B_{\text{crit}}$:</strong> steps sit within 10% of $S_{\min}$, where further doublings change little.</li>
         </ul>
         <p class="fig-caption">
-          The purple curve is $S(B) = S_{\min}(1 + B_{\text{crit}}/B)$ on log axes, and the dashed lines are perfect scaling (steps halve with each doubling) and the floor $S_{\min}$. The regime names are Shallue et al.'s, while the boundaries at $B_{\text{crit}}/5$ and $10\,B_{\text{crit}}$ follow from the 20% and 10% tolerances in the text and would move if the tolerances changed.
+          The purple curve plots $S(B) = S_{\min}(1 + B_{\text{crit}}/B)$ on log axes, alongside dashed asymptotes for perfect scaling (steps halve per doubling) and the floor $S_{\min}$. Regime names come from Shallue et al., while the boundaries at $B_{\text{crit}}/5$ and $10\,B_{\text{crit}}$ follow the 20% and 10% tolerances defined in the text.
         </p>
       </figure>
 
       <section class="prose">
-        <p>
-          Under either convention, critical batch size is never a universal constant. The Playbook notes it "depends on the dataset, model, and optimizer," making it "an open problem how to calculate it other than finding it experimentally." McCandlish et al. showed $B_{\text{crit}}$ grows by over an order of magnitude across training as lower losses demand cleaner gradients, spanning roughly 20 on a small autoencoder to over 10 million in RL. Zhang et al. (2019) <cite data-ref="zhang2019"><span class="cit-num"><a href="#ref-zhang2019">[9]</a></span></cite> showed momentum and Adam increase it further; for LLM pre-training, Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> found it scales primarily with training tokens $D$ (roughly $D^{0.47}$) rather than parameter count alone.
+        <p data-src="286-291">
+          Under either naming convention, critical batch size is never a universal constant. As the Playbook notes, it "depends on the dataset, model, and optimizer," leaving "an open problem how to calculate it other than finding it experimentally" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. McCandlish et al. found $B_{\text{crit}}$ rises by over an order of magnitude during training as lower losses demand lower gradient variance, spanning roughly 20 on a small autoencoder to over 10 million in reinforcement learning. Zhang et al. (2019) <cite data-ref="zhang2019"><span class="cit-num"><a href="#ref-zhang2019">[9]</a></span></cite> showed that momentum and Adam raise $B_{\text{crit}}$ further on noisy quadratics. In large language model pre-training, Zhang et al. (2024) <cite data-ref="zhang2024"><span class="cit-num"><a href="#ref-zhang2024">[10]</a></span></cite> found it scales primarily with total training tokens $D$ (roughly $D^{0.47}$) rather than parameter count alone.
         </p>
       </section>
 
       <!-- ============ 4. Wall-clock time ============ -->
       <section class="prose" id="training-time">
         <h2>Wall-clock time is the product of the two</h2>
-        <p>
-          Combining both curves yields $T(B) = t_{\text{step}}(B) \times S(B)$. On log axes the product turns into a sum, adding step latency vertically to step count. Below saturation, step latency stays flat, so total time drops step-for-step with $S(B)$; past saturation, step latency doubles per doubling while steps at best halve, flattening or raising $T(B)$. Fastest training therefore sits near the earlier of hardware saturation or the end of perfect scaling.
+        <p data-src="260-306">
+          Multiplying step latency by step count gives <dfn data-concept="training-time">training time</dfn> $T(B) = t_{\text{step}}(B) \times S(B)$. On log axes that product becomes a vertical sum of the two curves. Below hardware saturation $B_{\text{sat}}$, step latency stays flat, so total wall-clock time drops step-for-step alongside $S(B)$. Above saturation, step latency doubles with each doubling while steps at best halve, causing $T(B)$ to level out or climb (<a href="#fig-training-time" class="figref" data-static-figref="1">Figure 5</a>). Fastest training therefore sits near whichever ceiling arrives first, hardware saturation or the end of perfect scaling.
         </p>
       </section>
 
       <figure class="fig" id="fig-training-time" role="group" aria-labelledby="fig-training-time-title"
-              data-shows="time-per-step,perfect-scaling,critical-batch-size,training-time"
-              data-playbook-quote="Training time = (time per step) x (total number of steps). ... As the batch size increases, the total number of steps needed to reach a fixed performance goal typically decreases (provided all relevant hyperparameters are re-tuned when the batch size is changed). ... Therefore, the batch size that minimizes training time is usually the largest batch size that still provides a reduction in the number of training steps required."
-              data-playbook-src="260-306"
-              data-playbook-caption="The Playbook on choosing the batch size to minimize training time.">
+              data-shows="time-per-step,perfect-scaling,critical-batch-size,training-time">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 6</span>
+          <span class="fig-num" data-static-fignum="1">Figure 5</span>
           <span class="fig-title" id="fig-training-time-title">Training time as step latency times step count</span>
           <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Drag the dot on the purple steps curve to move where perfect scaling ends. Drag the green vertical line to read any batch size.</p>
+        <p class="fig-task">Drag the teal dot on the purple curve ("End of perfect scaling") or the teal line ("Batch size").</p>
 
         <div class="fig-tutorial" data-figure="fig-training-time">
           <div class="fig-tut-step-data" data-label="The three curves" data-params="{&quot;critical&quot;:4096,&quot;batch&quot;:256}">
-            Gold is time per step, flat until the accelerator saturates at 512. Purple is steps needed, falling with slope −1 while scaling is perfect. Blue is their product, training time. At 256 the gold curve is flat, so blue and purple fall together.
+            Gold is time per step, flat until the accelerator saturates at 512. Purple is steps to the result, falling with slope −1 while scaling is perfect. Blue is their product, training time. At 256 the gold curve is flat, so blue and purple fall together.
           </div>
           <div class="fig-tut-step-data" data-label="The minimum" data-params="{&quot;critical&quot;:4096,&quot;batch&quot;:1024}">
-            Above 512 the gold curve rises as fast as the purple curve falls, and the blue curve levels off. Training time is shortest near 1,071, and the shaded window marks the batch sizes within 5% of that minimum.
+            Above 512 the gold curve rises almost as fast as the purple curve falls, and the blue curve levels off. Training time hits its minimum near 1,071, inside the shaded window within 5% of optimal speed.
           </div>
           <div class="fig-tut-step-data" data-label="Long perfect scaling" data-preset="inside">
-            Perfect scaling now ends at 16,384. The rising time per step and the falling step count cancel over a wide range, so any batch size from about 700 to 6,000 is within 5% of the fastest.
+            With "steps halve well past saturation", perfect scaling ends at 16,384. Rising step latency and falling step count balance over a wide plateau, putting any batch from 704 to 5,953 within 5% of the minimum.
           </div>
           <div class="fig-tut-step-data" data-label="Short perfect scaling" data-preset="beyond" data-params="{&quot;batch&quot;:4096}">
-            Perfect scaling now ends at 64, before the accelerator saturates. The purple curve is nearly flat above 512 while the gold curve rises, so at 4,096 training takes 349% longer than at the minimum near 466.
+            With "steps stop halving before saturation", perfect scaling ends at 64, well below hardware saturation. Above 512 the purple curve is flat while the gold curve rises, so at batch size 4,096 training takes 349% longer than at the minimum near 466.
           </div>
         </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With hardware saturating at 512 and perfect scaling ending at 4,096 (B_crit = 20,480), training time is shortest at batch size 1,071 and stays within 5% from 650 to 2,427 (only 3% above minimum at the default B = 2,048). When perfect scaling ends at 64 (B_crit = 320), minimum time moves to B = 466, and running at B = 2,048 or 4,096 takes 141% or 349% longer.</p></noscript>
 
         <p class="fig-caption">
-          Each curve is shown relative to batch size <span data-num="fig-training-time:model:reference-batch">8</span> on log axes: <span class="tok-third">time per step</span> (gold), <span class="tok-fourth">steps needed</span> (purple), and <span class="tok-model">training time</span> (blue). At defaults, perfect scaling ends at <span data-num="fig-training-time:default:critical">4,096</span> ($B_{\text{crit}} =$ <span data-num="fig-training-time:default:b-crit">20,480</span>). Training is fastest at $B =$ <span data-num="fig-training-time:default:minimum">1,071</span>, stays within <span data-num="fig-training-time:model:window">5%</span> from <span data-num="fig-training-time:default:window-low">650</span> to <span data-num="fig-training-time:default:window-high">2,427</span>, and sits <span data-num="fig-training-time:default:excess">3%</span> above minimum at the loaded default of $B =$ <span data-num="fig-training-time:default:batch">2,048</span>.
+          Curves shown relative to batch size <span data-num="fig-training-time:model:reference-batch">8</span> on log axes: <span class="tok-third">time per step</span> (gold), <span class="tok-fourth">steps to the result</span> (purple), and <span class="tok-model">training time</span> (blue). At defaults, perfect scaling ends at <span data-num="fig-training-time:default:critical">4,096</span> ($B_{\text{crit}} =$ <span data-num="fig-training-time:default:b-crit">20,480</span>). Training is fastest at $B =$ <span data-num="fig-training-time:default:minimum">1,071</span> and stays within <span data-num="fig-training-time:model:window">5%</span> from <span data-num="fig-training-time:default:window-low">650</span> to <span data-num="fig-training-time:default:window-high">2,427</span>. At the loaded batch size of $B =$ <span data-num="fig-training-time:default:batch">2,048</span>, training sits just <span data-num="fig-training-time:default:excess">3%</span> above minimum.
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>Time per step matches the doubling toy accelerator ($B_{\text{sat}} =$ <span data-num="fig-training-time:model:knee">512</span>, sharpness <span data-num="fig-training-time:model:sharpness">4</span>, no noise or I/O cap). Steps follow $S(B) = S_{\min}(1 + B_{\text{crit}}/B)$, with the handle moving the end of perfect scaling at $B_{\text{crit}}/5$ (Zhang et al.'s <span data-num="fig-training-time:model:perfect-tolerance">0.2</span> excess tolerance).</p>
+          <p>Time per step matches the doubling toy accelerator ($B_{\text{sat}} =$ <span data-num="fig-training-time:model:knee">512</span>, sharpness <span data-num="fig-training-time:model:sharpness">4</span>, no measurement noise or I/O cap). Steps follow $S(B) = S_{\min}(1 + B_{\text{crit}}/B)$, where the "End of perfect scaling" handle sits at $B_{\text{crit}}/5$ (Zhang et al.'s <span data-num="fig-training-time:model:perfect-tolerance">0.2</span> excess tolerance).</p>
         </details>
       </figure>
 
       <section class="prose">
-        <p>What matters is which ceiling arrives first, illustrated by the two presets:</p>
+        <p>The two presets above the plot show how strongly the optimal batch size depends on which ceiling comes first:</p>
         <ul>
-          <li><strong>Perfect scaling ends past saturation</strong> (<button type="button" class="preset-link" data-figure="fig-training-time" data-preset="inside">steps halve well past saturation</button>, ending at <span data-num="fig-training-time:inside:critical">16,384</span>). Step latency and step count trade off smoothly, keeping any batch from <span data-num="fig-training-time:inside:window-low">704</span> to <span data-num="fig-training-time:inside:window-high">5,953</span> (<span data-num="fig-training-time:inside:window-ratio">8.5×</span>) within 5% of optimal speed.</li>
-          <li><strong>Perfect scaling ends before saturation</strong> (<button type="button" class="preset-link" data-figure="fig-training-time" data-preset="beyond">steps stop halving before saturation</button>, ending at <span data-num="fig-training-time:beyond:critical">64</span>; $B_{\text{crit}} =$ <span data-num="fig-training-time:beyond:b-crit">320</span>). Step count flattens before hardware saturates, so pushing to $B = 4{,}096$ slows training by <span data-num="fig-training-time:beyond:excess">349%</span> relative to the minimum at $B =$ <span data-num="fig-training-time:beyond:minimum">466</span>.</li>
+          <li><strong>Perfect scaling ends past saturation</strong> (<button type="button" class="preset-link" data-figure="fig-training-time" data-preset="inside">steps halve well past saturation</button>, ending at <span data-num="fig-training-time:inside:critical">16,384</span>). Rising step time and falling step count trade off smoothly, keeping every batch from <span data-num="fig-training-time:inside:window-low">704</span> to <span data-num="fig-training-time:inside:window-high">5,953</span> (a <span data-num="fig-training-time:inside:window-ratio">8.5×</span> span) within 5% of optimal speed.</li>
+          <li><strong>Perfect scaling ends before saturation</strong> (<button type="button" class="preset-link" data-figure="fig-training-time" data-preset="beyond">steps stop halving before saturation</button>, ending at <span data-num="fig-training-time:beyond:critical">64</span>, where $B_{\text{crit}} =$ <span data-num="fig-training-time:beyond:b-crit">320</span>). Step count bottoms out before hardware saturates, so staying at $B = 2{,}048$ already slows training by <span data-num="fig-training-time:beyond:excess">141%</span> relative to the minimum at $B =$ <span data-num="fig-training-time:beyond:minimum">466</span>. Pushing to $B = 4{,}096$ raises that penalty to 349%.</li>
         </ul>
-        <p>
-          The Playbook's rule of thumb implicitly assumes the first case: roughly flat step time below saturation ("no overhead from parallel computations") and saturation below critical batch size, leading to "use the largest batch size possible." Small image tasks can hit the second regime instead, though the Playbook's closing caution covers both: "There is no point in using a larger batch size if it ends up increasing the training time."
+        <p data-src="301-306">
+          The Playbook's "largest fitting batch size" heuristic assumes the first regime, where step time stays nearly flat up to saturation and saturation arrives before $B_{\text{crit}}$. Small image datasets can hit the second regime instead. Either way, the Playbook's closing caution covers both cases: "There is no point in using a larger batch size if it ends up increasing the training time" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.
         </p>
       </section>
 
       <!-- ============ 5. Budgets and cost ============ -->
       <section class="prose" id="budgets">
         <h2>Epoch budgets, step budgets and cost</h2>
-        <p>
-          Every real batch-size study also fixes training length, either by total examples processed, called an <dfn data-concept="epoch-step-budgets">epoch budget</dfn> (or token budget $E_{\text{tok}} = B_{\text{tok}} S$ in sequence modeling), or by fixed optimizer steps $S$ (a step budget). Under McCandlish et al.'s curve, fixing examples favors small batches because $E(B)$ grows with $B$, whereas fixing steps favors large batches because $S(B)$ falls with $B$. As the Playbook warns: "Comparing batch sizes with an epoch budget only probes the perfect scaling regime, even when larger batch sizes might still provide a meaningful speedup by reducing the number of training steps required." On modern LLM runs parameterized in tokens per step $B_{\text{tok}}$, switching from fixed tokens ($E_{\text{tok}}$) to fixed updates ($S$) flips the bias in the same way.
+        <p data-src="292-300">
+          Every batch-size comparison has to decide how long each run trains, choosing either an <dfn data-concept="epoch-step-budgets">epoch budget</dfn> (fixed total examples, or fixed tokens $E_{\text{tok}} = B_{\text{tok}} S$ in sequence models) or a step budget (fixed optimizer updates $S$). Under McCandlish et al.'s curve, fixing examples favors small batches because $E(B)$ grows linearly with $B$, while fixing steps favors large batches because $S(B)$ falls toward $S_{\min}$. As the Playbook warns, "comparing batch sizes with an epoch budget only probes the perfect scaling regime, even when larger batch sizes might still provide a meaningful speedup by reducing the number of training steps required" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. Switching between fixed tokens ($E_{\text{tok}}$) and fixed updates ($S$) flips LLM batch comparisons the exact same way (<a href="#fig-budgets" class="figref" data-static-figref="1">Figure 6</a>).
         </p>
       </section>
 
       <figure class="fig" id="fig-budgets" role="group" aria-labelledby="fig-budgets-title"
-              data-shows="epoch-step-budgets,perfect-scaling,critical-batch-size"
-              data-playbook-quote="When comparing batch sizes, beware the distinction between an example budget/epoch budget (running all experiments while fixing the number of training example presentations) and a step budget (running all experiments with the number of training steps fixed). Comparing batch sizes with an epoch budget only probes the perfect scaling regime, even when larger batch sizes might still provide a meaningful speedup by reducing the number of training steps required."
-              data-playbook-src="292-300"
-              data-playbook-caption="The Playbook on epoch budgets and step budgets.">
+              data-shows="epoch-step-budgets,perfect-scaling,critical-batch-size">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 7</span>
+          <span class="fig-num" data-static-fignum="1">Figure 6</span>
           <span class="fig-title" id="fig-budgets-title">The same runs under an epoch budget and a step budget</span>
           <span class="chip toy">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Click or tap a batch size in either panel, or use the arrow keys, to read both requirements. Filled circles reach the goal within that panel's budget. Open circles run out first.</p>
+        <p class="fig-task">Click any point, use arrow keys, or pick a preset button to compare budget verdicts.</p>
 
         <div class="fig-tutorial" data-figure="fig-budgets">
           <div class="fig-tut-step-data" data-label="A small batch" data-preset="small">
-            At 32 the run needs 1.1 times the minimum examples, so it passes the epoch budget in (a). It needs 11 times the minimum steps, so it fails the step budget in (b).
+            At 32 the run needs 1.1 times the minimum examples, clearing the epoch budget in (a). Because it needs 11 times the minimum steps, it misses the step budget in (b).
           </div>
-          <div class="fig-tut-step-data" data-label="Just below B_crit" data-preset="epoch-pass">
-            At 256 the run needs 1.8 times the minimum examples (passes the epoch budget of 2) and 2.25 times the minimum steps (fails the step budget of 2).
+          <div class="fig-tut-step-data" data-label="Below critical batch" data-preset="epoch-pass">
+            At 256 the run needs 1.8 times the minimum examples (passing the epoch budget of 2) and 2.25 times the minimum steps (missing the step budget of 2).
           </div>
-          <div class="fig-tut-step-data" data-label="Just above B_crit" data-preset="step-pass">
-            At 512 the verdicts swap. The run needs 1.6 times the minimum steps (passes) but 2.6 times the minimum examples (fails).
+          <div class="fig-tut-step-data" data-label="Above critical batch" data-preset="step-pass">
+            At 512 the verdicts flip. The run needs 1.63 times the minimum steps (passing the step budget) yet 2.6 times the minimum examples (missing the epoch budget).
           </div>
           <div class="fig-tut-step-data" data-label="A large batch" data-preset="large">
-            At 4,096 the steps are close to the floor (1.08 times the minimum), but the run processes 13.8 times the minimum number of examples.
+            At 4,096 steps sit near the floor at 1.08 times the minimum, while the run consumes 13.8 times the minimum examples.
           </div>
         </div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With B_crit = 320 and each budget set to 2× its minimum, batch sizes up to 256 pass the epoch budget while only batch sizes from 512 upward pass the step budget. At the default B = 256, a run needs 1.8× the minimum examples (passes) and 2.25× the minimum steps (fails).</p></noscript>
 
         <p class="fig-caption">
-          Both panels use $B_{\text{crit}} =$ <span data-num="fig-budgets:model:critical">320</span> and a budget of <span data-num="fig-budgets:model:epoch-multiple">2</span> times the minimum (dashed). Under the epoch budget in (a), batch sizes up to <span data-num="fig-budgets:default:epoch-largest">256</span> reach the goal, while under the step budget in (b) only batch sizes from <span data-num="fig-budgets:default:step-smallest">512</span> upward do. At the selected batch size, <span data-num="fig-budgets:default:batch">256</span>, a run needs <span data-num="fig-budgets:default:examples">1.8</span>× the minimum examples and <span data-num="fig-budgets:default:steps">2.25</span>× the minimum steps.
+          Both panels use $B_{\text{crit}} =$ <span data-num="fig-budgets:model:critical">320</span> and a budget equal to <span data-num="fig-budgets:model:epoch-multiple">2</span> times the theoretical minimum (dashed). Filled circles reach the goal within budget, while open circles run out first. Under the epoch budget in (a), batches up to <span data-num="fig-budgets:default:epoch-largest">256</span> succeed, whereas under the step budget in (b), only batches from <span data-num="fig-budgets:default:step-smallest">512</span> upward do. Opens at $B =$ <span data-num="fig-budgets:default:batch">256</span> (<span data-num="fig-budgets:default:examples">1.8</span>× minimum examples, <span data-num="fig-budgets:default:steps">2.25</span>× minimum steps).
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>The curves are $E(B)/E_{\min} = 1 + B/B_{\text{crit}}$ and $S(B)/S_{\min} = 1 + B_{\text{crit}}/B$, with an epoch budget of $m = 2$ times $E_{\min}$ and a step budget of $n =$ <span data-num="fig-budgets:model:step-budget">2</span> times $S_{\min}$. A batch size passes the epoch budget when $B \le (m - 1)\,B_{\text{crit}}$ and passes the step budget when $B \ge B_{\text{crit}}/(n - 1)$. Because 320 sits between 256 and 512, no power of two clears both.</p>
+          <p>The curves plot $E(B)/E_{\min} = 1 + B/B_{\text{crit}}$ and $S(B)/S_{\min} = 1 + B_{\text{crit}}/B$. The epoch budget is $m = 2$ times $E_{\min}$ and the step budget is $n =$ <span data-num="fig-budgets:model:step-budget">2</span> times $S_{\min}$. A batch size clears the epoch budget when $B \le (m - 1)\,B_{\text{crit}}$ and clears the step budget when $B \ge B_{\text{crit}}/(n - 1)$. Because 320 sits between 256 and 512, no power of two clears both.</p>
         </details>
       </figure>
 
       <section class="prose">
         <p>
-          The distinction also reframes published benchmarks. Goyal et al. <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[2]</a></span></cite> trained ImageNet ResNets for a fixed 90 epochs across batch sizes and observed error staying "stable across a broad range of minibatch sizes, from 64 to 8k, after which it begins to increase." As Shallue et al. emphasize, an epoch budget allows larger batches to match smaller ones only while scaling remains perfect, so 8k probably marks the end of perfect scaling on ImageNet rather than an inherent generalization defect.
+          That distinction also clarifies older empirical studies. Goyal et al. <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[2]</a></span></cite> trained ImageNet ResNets for a fixed 90 epochs across batch sizes and observed validation error staying "stable across a broad range of minibatch sizes, from 64 to 8k, after which it begins to increase" <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[2]</a></span></cite>. Under an epoch budget, larger batches match smaller ones only inside the perfect-scaling regime. So 8k likely marks where ImageNet perfect scaling ended rather than a fundamental defect of large batches.
         </p>
 
         <h3 id="resources">Resource consumption</h3>
-        <p>
-          Wall-clock time is not the only budget spent. The Playbook distinguishes upfront engineering costs ("purchasing new hardware or rewriting the training pipeline" for distributed training) from usage costs like accelerator-hours and power. Usage obeys the same product law:
+        <p data-src="310-356">
+          Wall-clock time isn't the only constraint you manage. The Playbook separates upfront engineering costs ("purchasing new hardware or rewriting the training pipeline" for distributed sync) from ongoing resource consumption like accelerator-hours and electricity. Ongoing usage obeys a parallel product law
         </p>
         <div class="math-block">
           $$\text{consumption} = (\text{per step}) \times (\text{steps}).$$
         </div>
         <p>
-          Raising the batch size reduces step count, so total cost hinges on how resource use per step scales across the three hardware regimes sketched below.
+          Whether doubling the batch size lowers or raises total compute cost depends on how your hardware setup changes alongside the saved steps:
         </p>
-      </section>
-
-      <figure class="schematic" id="fig-resources" role="group" aria-labelledby="fig-resources-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 8</span>
-          <span class="fig-title" id="fig-resources-title">Cost as an area when the batch size doubles</span>
-          <span class="chip">Schematic</span>
-        </figcaption>
-        <div class="p03-cards three">
-          <div class="p03-card tone-model">
-            <h4>Same hardware</h4>
-            <svg viewBox="0 0 240 150" role="img" aria-label="Same hardware: half the steps, slightly higher cost per step, smaller total">
-              <rect x="30" y="58" width="190" height="56" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <rect x="30" y="52" width="95" height="62" fill="var(--model-soft)" stroke="var(--model)" stroke-width="2"/>
-              <text x="134" y="88" class="lab">before</text>
-              <text x="40" y="44" class="lab-model">after: 0.55×</text>
-              <text x="125" y="134" text-anchor="middle">steps →</text>
-              <text x="18" y="84" text-anchor="middle" transform="rotate(-90 18 84)">cost per step</text>
-            </svg>
-            <p>Steps halve and the time per step rises a little, so the total falls.</p>
-            <p class="p03-verdict down">Consumption decreases</p>
-          </div>
-          <div class="p03-card tone-third">
-            <h4>Twice the devices</h4>
-            <svg viewBox="0 0 240 150" role="img" aria-label="Twice the devices: half the steps at twice the cost per step, the same total">
-              <rect x="30" y="72" width="190" height="42" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <rect x="30" y="30" width="95" height="84" fill="var(--third-soft)" stroke="var(--third)" stroke-width="2"/>
-              <text x="134" y="98" class="lab">before</text>
-              <text x="40" y="22" class="lab-third">after: 1.0×</text>
-              <text x="125" y="134" text-anchor="middle">steps →</text>
-              <text x="18" y="84" text-anchor="middle" transform="rotate(-90 18 84)">cost per step</text>
-            </svg>
-            <p>Steps halve and twice as many devices run each step, so the device-hours stay the same.</p>
-            <p class="p03-verdict">Consumption unchanged</p>
-          </div>
-          <div class="p03-card tone-data">
-            <h4>Upgraded hardware</h4>
-            <svg viewBox="0 0 240 150" role="img" aria-label="Upgraded hardware: fewer steps but a much higher cost per step, larger total">
-              <rect x="30" y="86" width="190" height="28" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="5 3"/>
-              <rect x="30" y="30" width="114" height="84" fill="var(--data-soft)" stroke="var(--data)" stroke-width="2"/>
-              <text x="152" y="105" class="lab">before</text>
-              <text x="40" y="22" class="lab-data">after: 1.8×</text>
-              <text x="125" y="134" text-anchor="middle">steps →</text>
-              <text x="18" y="84" text-anchor="middle" transform="rotate(-90 18 84)">cost per step</text>
-            </svg>
-            <p>The larger batch needs costlier hardware, and the higher cost per step outweighs the saved steps.</p>
-            <p class="p03-verdict up">Consumption increases</p>
-          </div>
-        </div>
-        <p class="fig-caption">
-          Each rectangle's width is the number of steps and its height the consumption per step, so its area is the total. The dashed outline is the run before doubling and the filled rectangle is the run after. The three scenarios are the Playbook's examples, while the factors 0.55, 1.0 and 1.8 are illustrative.
-        </p>
-      </figure>
-
-      <section class="prose">
-        <p>
-          Though the Playbook leaves this implicit, one corollary simplifies single-host tuning: when hardware is fixed, usage cost is measured in device-hours proportional to wall-clock time, so minimizing training time (<a href="#fig-training-time" class="figref" data-static-figref="1">Figure 6</a>) simultaneously minimizes usage cost. Time and cost only diverge when larger batches add accelerators or move to costlier nodes.
-        </p>
-        <p>
-          Upfront distributed-systems work cuts two ways. Early on, the Playbook warns it "might be better to defer increasing the batch size until the project has matured" rather than debugging multi-host synchronization too soon, yet "a large speedup in training time might be beneficial early in the process when many tuning experiments are needed."
+        <ul>
+          <li><strong>Same hardware reduces consumption.</strong> On fixed devices below saturation, doubling $B$ cuts steps nearly in half while step latency barely budges, so total device-hours drop right alongside wall-clock time.</li>
+          <li><strong>Doubling identical devices leaves consumption flat.</strong> Running twice as many accelerators in data parallel halves the steps while doubling the device-hours billed per step, trading money for calendar time at constant compute cost.</li>
+          <li><strong>Upgrading to costlier hardware can raise consumption.</strong> If a larger batch pushes you onto pricier multi-node tiers or heavy all-reduce overhead whose per-step price rises faster than steps fall, total usage cost goes up.</li>
+        </ul>
+        <p data-src="338-356">
+          That first case gives single-host tuning a handy shortcut.<span class="sidenote">On shared university clusters or fixed cloud allocations, compute-hour quotas and wall-clock time collapse onto the exact same curve until you scale across extra nodes. Adding GPUs past $B_{\text{crit}}$ saves fewer steps per doubling while still doubling the GPU bill per step.</span> When hardware stays fixed, usage cost is just device-hours proportional to wall-clock time, so minimizing training time (<a href="#fig-training-time" class="figref" data-static-figref="1">Figure 5</a>) simultaneously minimizes compute consumption. As for upfront distributed engineering, the Playbook flags a real tension. It "might be better to defer increasing the batch size until the project has matured," yet "a large speedup in training time might be beneficial early in the process when many tuning experiments are needed" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.
         </p>
       </section>
 
       <!-- ============ 6. Retuning ============ -->
       <section class="prose" id="retuning">
         <h2>Changing the batch size means retuning</h2>
-        <p>
-          Every throughput gain above assumes you retune hyperparameters at each batch size. The Playbook states this bluntly: "The optimal values of most hyperparameters are sensitive to the batch size. Therefore, changing the batch size typically requires starting the tuning process all over again." That cost explains why getting batch size right early saves costly <dfn data-concept="retuning">retuning</dfn> later.
+        <p data-src="358-373">
+          Every speedup above assumes you re-optimize sensitive hyperparameters whenever the batch size changes. The Playbook is explicit about this cost: "The optimal values of most hyperparameters are sensitive to the batch size. Therefore, changing the batch size typically requires starting the tuning process all over again" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. That dependency is why locking in a good batch size early saves expensive <dfn data-concept="retuning">retuning</dfn> rounds later.
         </p>
         <p>
-          The learning rate illustrates the shift directly. In McCandlish et al.'s model, best SGD step size follows $\eta^{\star}(B) = \eta_{\max}/(1 + B_{\text{noise}}/B)$, rising linearly below noise scale before saturating at $\eta_{\max}$ (<a href="#fig-retune" class="figref" data-static-figref="1">Figure 9</a>). In practice scaling behavior varies by optimizer:
+          Optimal learning rate makes the coupling concrete. In McCandlish et al.'s quadratic model, the best SGD step size follows $\eta^{\star}(B) = \eta_{\max}/(1 + B_{\text{noise}}/B)$, growing linearly at small batches before saturating at $\eta_{\max}$ (<a href="#fig-retune" class="figref" data-static-figref="1">Figure 7</a>). Across real optimizers, simple power-law heuristics diverge:
         </p>
         <ul>
-          <li><strong>Linear scaling for momentum SGD.</strong> Goyal et al.'s heuristic multiplies $\eta$ by $k$ when batch size scales by $k$, supplemented with warmup early in training and breaking past 8k on ImageNet; Zhang et al. (2019) <cite data-ref="zhang2019"><span class="cit-num"><a href="#ref-zhang2019">[9]</a></span></cite> confirmed linear scaling below critical batch size.</li>
-          <li><strong>Between square root and linear for Adam.</strong> McCandlish et al. found optimal Adam and RMSProp learning rates obey $\varepsilon(B) \propto B^{\alpha}$ ($\alpha \in [0.5, 1.0]$) before flattening above noise scale.</li>
-          <li><strong>No universal scaling law.</strong> Shallue et al. found optimal rates "did not always follow either a linear or square root scaling heuristic," reinforcing empirical re-sweeps (meanwhile, Maximal Update Parameterization, or <strong>$\mu$P</strong> <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[7]</a></span></cite>, stabilizes optimal learning rates across model <em>width</em> scaling, solving a different dimension than batch scaling).</li>
+          <li><strong>Linear scaling for momentum SGD.</strong> Goyal et al.'s heuristic scales $\eta$ by $k$ when batch size multiplies by $k$, paired with early warmup and breaking past 8k on ImageNet. Zhang et al. (2019) <cite data-ref="zhang2019"><span class="cit-num"><a href="#ref-zhang2019">[9]</a></span></cite> confirmed that linear scaling holds below critical batch size.</li>
+          <li><strong>Between square-root and linear for Adam.</strong> McCandlish et al. measured optimal Adam and RMSProp rates scaling roughly as $B^{\alpha}$ with $\alpha \in [0.5, 1.0]$ before flattening above the noise scale.</li>
+          <li><strong>No universal scaling rule.</strong> Shallue et al. found optimal learning rates "did not always follow either a linear or square root scaling heuristic," reinforcing fresh sweeps <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>. By contrast, Maximal Update Parameterization, or <strong>$\mu$P</strong> <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[7]</a></span></cite>, stabilizes optimal learning rates across model <em>width</em> rather than batch size.</li>
         </ul>
         <p>
-          Because scaling formulas disagree across optimizers, I treat them purely as initial guesses to center a fresh learning-rate sweep rather than replacements for tuning.
+          Because scaling laws disagree across optimizers and landscapes, I treat them purely as initial guesses to center a fresh learning-rate sweep.
         </p>
       </section>
 
       <figure class="schematic" id="fig-retune" role="group" aria-labelledby="fig-retune-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 9</span>
+          <span class="fig-num" data-static-fignum="1">Figure 7</span>
           <span class="fig-title" id="fig-retune-title">The best learning rate grows with batch size, then levels off</span>
           <span class="chip">Schematic</span>
         </figcaption>
         <div class="p03-canvas"></div>
         <p class="fig-caption">
-          The blue curve is McCandlish et al.'s best SGD learning rate, $\eta_{\max}/(1 + B_{\text{noise}}/B)$, on log axes in units of the noise scale and of $\eta_{\max}$. The dashed and dotted lines are the linear and square-root rules, drawn through the curve's small-batch end. Both rules overshoot once the batch size passes the noise scale, which is one reason a rule alone cannot replace retuning.
+          The blue curve plots McCandlish et al.'s best SGD learning rate, $\eta_{\max}/(1 + B_{\text{noise}}/B)$, on log axes in units of $B_{\text{noise}}$ and $\eta_{\max}$. Both reference heuristics start from the same small-batch anchor at $B_{\text{noise}}/100$. The dashed linear rule matches the initial slope and overshoots $\eta_{\max}$ past $B_{\text{noise}}$, while the dotted square-root rule lags below the curve across the transition until meeting it at $100\,B_{\text{noise}}$. Neither power law tracks the smooth bend, so fresh sweeps remain necessary.
         </p>
       </figure>
 
       <section class="prose">
-        <p>
-          Optimal regularization shifts too. The Playbook's FAQ notes smaller batches inject sampling noise that "can have a regularizing effect," making larger batches need stronger regularization. Both Hoffer et al. and Shallue et al. stay measured, attributing large-batch gaps mainly to update budgets and noting "other regularization techniques, such as label smoothing, can replace this effect."
+        <p data-src="358-373 2019-2024">
+          Regularization shifts alongside the learning rate. The Playbook's FAQ notes that smaller batches inject gradient sampling noise that "can have a regularizing effect," so larger batches often need stronger explicit regularization <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. Both Hoffer et al. and Shallue et al. remain careful here, attributing most large-batch drops to missing gradient steps and noting "other regularization techniques, such as label smoothing, can replace this effect" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.
         </p>
 
         <h3 id="batchnorm">Normalization: decoupling statistics or dropping batch dependence</h3>
-        <p>
-          Batch normalization <cite data-ref="ioffe2015"><span class="cit-num"><a href="#ref-ioffe2015">[4]</a></span></cite> creates an extra coupling because its layer mean and variance depend directly on the batch examples. Goyal et al. explain that altering the statistics subset size $n$ "changes the underlying loss function L that is optimized," so they fixed $n = 32$ examples per worker.
+        <p data-src="376-389 1549-1571">
+          Batch normalization <cite data-ref="ioffe2015"><span class="cit-num"><a href="#ref-ioffe2015">[4]</a></span></cite> introduces an even tighter coupling because its layer means and variances are computed directly across the active mini-batch. When batch size changes, those statistics shift too, which Goyal et al. note literally "changes the underlying loss function L that is optimized" <cite data-ref="goyal2017"><span class="cit-num"><a href="#ref-goyal2017">[2]</a></span></cite>. To hold the objective fixed across worker counts, they locked the normalization subset to $n = 32$ examples per worker.
         </p>
-        <p>
-          The Playbook recommends that BatchNorm "should use a different batch size than the gradient computation to compute statistics." <a data-concept="ghost-batch-norm" data-forward href="09-pipeline-practice.html#batchnorm">Ghost batch norm</a> <cite data-ref="hoffer2017"><span class="cit-num"><a href="#ref-hoffer2017">[3]</a></span></cite> splits a large gradient batch into smaller normalization chunks (e.g., 64 or 128), keeping the loss invariant across batch sweeps. Better still in new architectures, the Playbook notes BatchNorm "can often be replaced with LayerNorm"; modern Transformers and foundation models go a step further with <strong>RMSNorm</strong> <cite data-ref="zhang2019rmsnorm"><span class="cit-num"><a href="#ref-zhang2019rmsnorm">[8]</a></span></cite>, which preserves rescaling invariance without mean-recentering or any dependence on batch composition (<a href="09-pipeline-practice.html#batchnorm">Part 9</a> covers multi-device normalization details).
+        <p data-src="376-389 1549-1571">
+          Following that principle, the Playbook recommends that BatchNorm "should use a different batch size than the gradient computation to compute statistics" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. <a data-concept="ghost-batch-norm" data-forward href="09-pipeline-practice.html#batchnorm">Ghost batch norm</a> <cite data-ref="hoffer2017"><span class="cit-num"><a href="#ref-hoffer2017">[3]</a></span></cite> splits a large gradient batch into fixed-size normalization chunks (such as 64 or 128 examples) while averaging the loss gradient over all $B$ examples. Keeping chunk size fixed preserves the exact optimization objective across batch sweeps.<span class="sidenote">Watching ResNet validation accuracy drop after scaling from one GPU to eight because each GPU normalized over a different local batch size is a classic distributed-training trap. Switching new architectures to LayerNorm or RMSNorm eliminates that entire class of bugs before it starts.</span> For new models, the Playbook notes BatchNorm "can often be replaced with LayerNorm" <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. Modern Transformers and foundation models push that further with <strong>RMSNorm</strong> <cite data-ref="zhang2019rmsnorm"><span class="cit-num"><a href="#ref-zhang2019rmsnorm">[8]</a></span></cite>, which normalizes per-token activations without mean-recentering or cross-example dependence (<a href="09-pipeline-practice.html#batchnorm">Part 9</a> covers multi-device normalization details).
         </p>
       </section>
-
-      <figure class="schematic l-text" id="fig-ghost-bn" role="group" aria-labelledby="fig-ghost-bn-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 10</span>
-          <span class="fig-title" id="fig-ghost-bn-title">Ghost batch norm separates two batch sizes</span>
-          <span class="chip">Schematic</span>
-        </figcaption>
-        <div class="p03-card" style="border:0;padding:0;background:none">
-          <svg viewBox="0 0 360 172" style="display:block;max-width:420px;margin:0 auto" role="img" aria-label="A batch of 16 examples split into four ghost batches of 4, each normalized with its own mean and variance, while the gradient averages all 16">
-            <text x="4" y="16" class="lab">one batch of B = 16 examples</text>
-            <rect x="4" y="26" width="352" height="32" rx="5" fill="none" stroke="var(--model)" stroke-width="2"/>
-            <g fill="var(--model-soft)" stroke="var(--model)" stroke-width="1">
-              <rect x="12" y="33" width="16" height="18" rx="2"/><rect x="31" y="33" width="16" height="18" rx="2"/><rect x="50" y="33" width="16" height="18" rx="2"/><rect x="69" y="33" width="16" height="18" rx="2"/>
-              <rect x="98" y="33" width="16" height="18" rx="2"/><rect x="117" y="33" width="16" height="18" rx="2"/><rect x="136" y="33" width="16" height="18" rx="2"/><rect x="155" y="33" width="16" height="18" rx="2"/>
-              <rect x="184" y="33" width="16" height="18" rx="2"/><rect x="203" y="33" width="16" height="18" rx="2"/><rect x="222" y="33" width="16" height="18" rx="2"/><rect x="241" y="33" width="16" height="18" rx="2"/>
-              <rect x="270" y="33" width="16" height="18" rx="2"/><rect x="289" y="33" width="16" height="18" rx="2"/><rect x="308" y="33" width="16" height="18" rx="2"/><rect x="327" y="33" width="16" height="18" rx="2"/>
-            </g>
-            <g stroke="var(--third)" stroke-width="2" fill="none">
-              <path d="M 12 66 v 6 h 73 v -6"/><path d="M 98 66 v 6 h 73 v -6"/><path d="M 184 66 v 6 h 73 v -6"/><path d="M 270 66 v 6 h 73 v -6"/>
-            </g>
-            <g class="lab-third" text-anchor="middle">
-              <text x="48" y="92">μ₁, σ₁²</text><text x="134" y="92">μ₂, σ₂²</text><text x="220" y="92">μ₃, σ₃²</text><text x="306" y="92">μ₄, σ₄²</text>
-            </g>
-            <text x="4" y="122">ghost batches of 4: each normalizes</text>
-            <text x="4" y="140">with its own mean and variance</text>
-            <text x="4" y="164" class="lab-model">the gradient still averages all 16</text>
-          </svg>
-        </div>
-        <p class="fig-caption">
-          Because the statistics size (here 4) stays fixed while the batch size changes, the loss being optimized stays the same across a batch-size comparison. Real ghost batches are larger, such as 128 in Hoffer et al. and 32 per worker in Goyal et al.
-        </p>
-      </figure>
 
       <!-- ============ In practice ============ -->
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
         <p>
-          Putting the pieces together yields a concrete six-step procedure for picking batch size on a new workload. Steps 1 to 4 distill the Playbook's sections on <a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">throughput estimation ↗</a> and <a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-training-time" target="_blank" rel="noopener">training-time optimization ↗</a>, while Steps 5 and 6 cover <a href="https://github.com/google-research/tuning_playbook#changing-the-batch-size-requires-re-tuning-most-hyperparameters" target="_blank" rel="noopener">retuning ↗</a> and <a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-resource-consumption" target="_blank" rel="noopener">resource consumption ↗</a>.
+          Six concrete checks translate the Playbook's guidance on <a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">feasible batch sizes ↗</a>, <a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-training-time" target="_blank" rel="noopener">training time ↗</a>, <a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-resource-consumption" target="_blank" rel="noopener">resource consumption ↗</a>, and <a href="https://github.com/google-research/tuning_playbook#changing-the-batch-size-requires-re-tuning-most-hyperparameters" target="_blank" rel="noopener">retuning ↗</a> into one workflow:
         </p>
-        <ol class="practice-steps">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18h16"/><path d="M6 15l4-4 3 3 5-6"/></svg></span>
-            <div>
-              <h3>Measure throughput by doubling</h3>
-              <p>Benchmark short runs across powers of two (8, 16, 32, ...) until memory fails, logging examples or tokens per second throughout.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg></span>
-            <div>
-              <h3>Fix bottlenecks before choosing</h3>
-              <p>If throughput stalls below hardware saturation, diagnose data-loading or collective-communication limits before proceeding.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg></span>
-            <div>
-              <h3>Keep the batch sizes that raise throughput</h3>
-              <p>Discard sizes past the throughput plateau even when they fit in memory, and rely on gradient accumulation only to reach target optimization batch sizes across sharded replicas.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg></span>
-            <div>
-              <h3>Default to the largest of them</h3>
-              <p>Without extra experiments, select the largest batch still raising throughput. To verify directly, compare candidates under a fixed step budget after retuning each one.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span>
-            <div>
-              <h3>Retune whenever the batch size changes</h3>
-              <p>Re-sweep learning rate, momentum, and regularization, using scaling rules solely to center the grid. Keep BatchNorm statistics decoupled, or adopt LayerNorm or RMSNorm.</p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5c0-1 1-1.5 2.5-1.5s2.5.6 2.5 1.6c0 2.4-5 1.2-5 3.6 0 1 1 1.8 2.5 1.8s2.5-.6 2.5-1.5"/></svg></span>
-            <div>
-              <h3>Weigh cost only when hardware changes</h3>
-              <p>On fixed devices the fastest batch size minimizes device-hours too; weigh per-step cost against step savings only when adding nodes or upgrading accelerators.</p>
-            </div>
-          </li>
-        </ol>
+        <ul class="practice-list">
+          <li><strong>Benchmark powers of two until memory fails.</strong> Run short jobs at $8, 16, 32, \dots$ and log examples or tokens per second until hitting an out-of-memory limit, repeating whenever the model, precision, or optimizer changes (<a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Fix pipeline bottlenecks before scaling up.</strong> If throughput stops doubling before hardware saturates, profile and resolve data loading or node synchronization stalls before locking in a batch size (<a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Drop sizes past the throughput plateau.</strong> Discard larger batch sizes once examples per second stop climbing, even if memory allows them, and reserve gradient accumulation for optimization batch targets across sharded replicas (<a href="https://github.com/google-research/tuning_playbook#determining-the-feasible-batch-sizes-and-estimating-training-throughput" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Default to the fastest throughput-gaining batch, or verify on a step budget.</strong> Without extra sweeps, pick the largest batch still raising throughput. When comparing two candidates directly, hold optimizer steps (not epochs) fixed after retuning each one (<a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-training-time" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Retune optimizer and regularization settings after any batch change.</strong> Re-sweep learning rate, momentum, and weight decay using scaling heuristics only to center the grid, and decouple BatchNorm statistics or adopt LayerNorm (<a href="https://github.com/google-research/tuning_playbook#changing-the-batch-size-requires-re-tuning-most-hyperparameters" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Weigh device-hour cost separately only when hardware scales.</strong> On fixed devices, minimizing wall-clock time minimizes compute hours too. Weigh per-step cost against step savings whenever adding accelerators or switching node tiers (<a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size-to-minimize-resource-consumption" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+        </ul>
+
+        <h3>Batch-size choices across real workloads</h3>
+        <p>
+          Which constraint binds first depends on your hardware setup and problem scale:
+        </p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Workload regime</th>
+                <th scope="col">Binding ceiling</th>
+                <th scope="col">Batch size choice</th>
+                <th scope="col">Normalization &amp; retuning plan</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Single-GPU vision or tabular baseline.</th>
+                <td data-label="Binding ceiling">Accelerator saturation ($B_{\text{sat}}$) or device RAM.</td>
+                <td data-label="Batch size choice">Pick the largest power of two gaining $\ge 10\%$ throughput (or smaller if $B_{\text{crit}} &lt; B_{\text{sat}}$).</td>
+                <td data-label="Normalization &amp; retuning plan">Re-sweep $\eta$ and weight decay. Hold ghost BatchNorm chunk size fixed ($n \approx 32$ or $64$) or use LayerNorm.</td>
+              </tr>
+              <tr>
+                <th scope="row">Multi-GPU pre-training (large token budget $D$).</th>
+                <td data-label="Binding ceiling">Per-replica RAM below $B_{\text{crit}} \propto D^{0.47}$.</td>
+                <td data-label="Batch size choice">Scale data-parallel replicas to hit target token batch, adding accumulation only if memory overflows.</td>
+                <td data-label="Normalization &amp; retuning plan">Use RMSNorm or LayerNorm (no cross-example coupling). Retune AdamW $\eta$ and weight decay at the target token batch.</td>
+              </tr>
+              <tr>
+                <th scope="row">Input-pipeline-limited job.</th>
+                <td data-label="Binding ceiling">Disk I/O, preprocessing, or host-device sync.</td>
+                <td data-label="Batch size choice">Pause batch scaling at the early plateau, fix the data loader bottleneck, then re-benchmark powers of two.</td>
+                <td data-label="Normalization &amp; retuning plan">Hold optimizer settings steady while profiling throughput. Retune once the final batch size is locked.</td>
+              </tr>
+              <tr>
+                <th scope="row">Fine-tuning on a small dataset.</th>
+                <td data-label="Binding ceiling">Small $B_{\text{crit}}$ well below VRAM ceiling.</td>
+                <td data-label="Batch size choice">Keep batch size near or below $B_{\text{sat}}$ and test smaller candidates under a fixed step budget.</td>
+                <td data-label="Normalization &amp; retuning plan">Re-sweep lower $\eta$ and weight decay together, because oversized batches waste compute without cutting steps.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <!-- ============ Where this fits ============ -->
       <section class="prose" id="where">
         <h2>Where this fits</h2>
         <p>
-          Batch size belongs alongside architecture, optimizer, and starter config as one of the choices made early on a project, because switching later forces expensive retuning. Click any node below to jump across the workflow.
+          Batch size belongs alongside architecture, optimizer, and starter configuration as one of the choices set early in a project, because switching it later forces expensive retuning across your baseline.
         </p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 3 on the tuning process flowchart</strong>
+            Follow how throughput sweeps branch to pipeline debugging or lock in your working batch size.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=3">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="setup" data-default-node="s_batch"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
@@ -650,8 +528,6 @@
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
   <script src="../../../assets/blog/js/core/runtime.js"></script>
   <script src="../js/figures/f3-1-doubling.js"></script>

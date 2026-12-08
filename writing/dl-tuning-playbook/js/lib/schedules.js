@@ -1,6 +1,6 @@
 /*
- * schedules.js: closed-form learning-rate schedules for extending a round (TP.schedules), the model of
- * figure F8.3 and of self-check SC5.5.
+ * schedules.js: closed-form learning-rate schedules for extending a round (TP.schedules),
+ * backing Part 7's schedule-extension figure.
  *
  * Models round-schedule extension across inverse square root, linear, and cosine decays. The base rate is
  * 1, Round 1 has length N = 1 and Round 2 length k:

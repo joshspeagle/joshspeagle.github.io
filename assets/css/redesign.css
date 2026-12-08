@@ -1819,23 +1819,30 @@ main, footer { position: relative; z-index: 1; }
 .wr-parts { list-style: none; margin: 8px 0 0; padding: 0; }
 .wr-part-link {
   display: grid; grid-template-columns: 64px 1fr; column-gap: 16px; align-items: baseline;
-  padding: 12px 10px 12px 0; margin: 0 -10px 0 0; text-decoration: none; color: inherit;
+  padding: 9px 10px 9px 0; margin: 0 -10px 0 0; text-decoration: none; color: inherit;
   border-radius: var(--radius-sm); transition: background-color 0.16s ease;
 }
 .wr-part-link:hover, .wr-part-link:focus-visible { background: var(--row-hover); }
 .wr-part-num { font-family: var(--font-mono); font-size: 0.95rem; color: var(--text-3); text-align: right; padding-right: 4px; }
 .wr-part-body { display: block; min-width: 0; }
-.wr-part-title { display: block; font-family: var(--font-serif); font-size: 1.12rem; line-height: 1.35; color: var(--text); }
+.wr-part-title { display: block; font-family: var(--font-serif); font-size: 1.08rem; line-height: 1.35; color: var(--text); }
 .wr-part-summary { display: block; margin-top: 3px; font-size: var(--fs-small); line-height: 1.55; color: var(--text-2); }
 .wr-part-link:hover .wr-part-title, .wr-part-link:focus-visible .wr-part-title { color: var(--energy-text); }
 .wr-part-link:hover .wr-part-num { color: var(--energy-text); }
 
+.wr-essays { margin: 0 0 var(--space-7); }
 .wr-essay-list { list-style: none; margin: 0; padding: 0; }
 .wr-essay { padding: 18px 0; border-top: 1px solid var(--border-2); }
 .wr-essay-date { display: block; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--text-3); margin-bottom: 4px; }
 .wr-essay-title { font-family: var(--font-serif); font-size: 1.2rem; color: var(--text); text-decoration: none; }
 .wr-essay-title:hover { color: var(--energy-text); }
 .wr-essay-summary { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-small); line-height: 1.6; }
+
+.wr-contact-note {
+  margin: var(--space-6) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--border-2);
+  font-size: var(--fs-small); color: var(--text-2); line-height: 1.6;
+}
+.wr-contact-note a { color: var(--energy-text); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 @media (max-width: 960px) {
   .wr-series { grid-template-columns: 1fr; gap: 32px; padding: 30px 28px; }

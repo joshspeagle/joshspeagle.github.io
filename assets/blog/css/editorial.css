@@ -2704,6 +2704,12 @@ main.page :is(.l-text, figure.l-text) {
 @media (min-width: 1600px) {
   .page-toc { left: max(24px, calc((100vw - 1600px) / 2 + 24px)); }
 }
+@media (min-width: 1120px) {
+  .sidenote:not(.inline) {
+    left: calc(100% + 24px);
+    width: min(var(--side-col), calc((100vw - var(--rail-w) - var(--measure)) / 2 - 44px));
+  }
+}
 
 /* 20.3 Figure frame. Quieter chrome so the plot carries the figure. */
 figure.fig, figure.schematic {
@@ -3125,5 +3131,230 @@ main.page ol.practice-steps p {
   }
   .fig-controls {
     gap: 6px 8px;
+  }
+}
+
+/* Compact top-of-post orientation strip and closing flowchart link card */
+.map-strip {
+  max-width: var(--text-col);
+  margin: 0.7rem auto 1.25rem;
+  padding: 8px 12px;
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--energy);
+  border-radius: 6px;
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+.map-strip-label {
+  font-weight: 650;
+  color: var(--ink-3);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+.map-strip-steps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+}
+.map-strip-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-2);
+  background: var(--surface-2);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.79rem;
+  font-weight: 550;
+}
+.map-strip-step:hover,
+.map-strip-step:focus-visible {
+  border-color: var(--reader);
+  background: var(--reader-wash);
+  color: var(--ink);
+}
+.map-strip-all {
+  margin-left: auto;
+  font-weight: 650;
+  font-size: 0.83rem;
+  color: var(--energy-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.map-strip-all:hover {
+  text-decoration: underline;
+}
+
+.flowchart-card {
+  max-width: var(--text-col);
+  margin: 0.9rem auto 0;
+  padding: 15px 18px;
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--reader);
+  border-radius: 8px;
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+.flowchart-card-body {
+  flex: 1 1 280px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.flowchart-card-body strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.98rem;
+  margin-bottom: 2px;
+}
+.flowchart-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: var(--reader-wash);
+  border: 1px solid var(--reader);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.flowchart-card-btn:hover,
+.flowchart-card-btn:focus-visible {
+  background: var(--reader);
+  color: var(--surface);
+}
+
+/* Crisp 1-2 sentence TL;DR at the top of a blog post */
+.tldr {
+  max-width: var(--text-col);
+  margin: 0.75rem auto 1.4rem;
+  padding: 12px 16px;
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--reader);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--reader-wash) 45%, var(--surface));
+  font-size: 0.96rem;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.tldr p {
+  margin: 0;
+}
+.tldr-label {
+  display: inline-block;
+  margin-right: 7px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--reader);
+}
+
+/* Clean bulleted practice checklist & real-world scenario breakdown */
+.practice-list {
+  list-style: none;
+  margin: 0.9rem 0 1.4rem;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.practice-list > li {
+  padding: 10px 14px;
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--energy);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.95rem;
+  line-height: 1.52;
+  color: var(--ink-2);
+}
+.practice-list > li strong {
+  color: var(--ink);
+}
+
+.practice-scenarios-wrap {
+  overflow-x: auto;
+  margin: 1rem 0 1.2rem;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.practice-scenarios {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.practice-scenarios th,
+.practice-scenarios td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.practice-scenarios thead th {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-2);
+}
+.practice-scenarios tbody tr:last-child th,
+.practice-scenarios tbody tr:last-child td {
+  border-bottom: 0;
+}
+.practice-scenarios tbody th {
+  font-weight: 650;
+  color: var(--ink);
+  min-width: 145px;
+}
+.practice-scenarios tbody td {
+  color: var(--ink-2);
+}
+@media (max-width: 639px) {
+  .practice-scenarios thead {
+    display: none;
+  }
+  .practice-scenarios,
+  .practice-scenarios tbody,
+  .practice-scenarios tr,
+  .practice-scenarios th,
+  .practice-scenarios td {
+    display: block;
+    width: 100%;
+  }
+  .practice-scenarios tr {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-2);
+  }
+  .practice-scenarios tr:last-child {
+    border-bottom: 0;
+  }
+  .practice-scenarios tbody th,
+  .practice-scenarios tbody td {
+    border: 0;
+    padding: 3px 0;
+  }
+  .practice-scenarios tbody td::before {
+    content: attr(data-label) ": ";
+    font-weight: 650;
+    color: var(--ink);
   }
 }

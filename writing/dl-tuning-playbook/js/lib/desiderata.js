@@ -24,12 +24,11 @@
  *   So at every S the narrowest range that holds every value's optimum is the one the truly best
  *   value's optimum enters, 1.2 decades, and each value's optimum leaves the range below 2|offset|
  *   decades (1.2 for the truly best value, 0.6 for the third and fourth, 0.3 for the fifth and
- * sixth, never for the first). figure fixes set this layout, which replaced a line of
- * optima 0.6 decades apart (the first at the centre), under the lead's ruling on the review notes:
+ *   sixth, never for the first). Optima are placed asymmetrically around CENTER:
  *   at the width where the curve peaks, every value's optimum lies inside the range, and the truly
- *   best value's optimum is the farthest from the range's centre. With the old line the peak (1.375
- * decades) left the third value's optimum outside. Among the layouts tried (calibration checks
- *   fig-spread.calibrate.js), this one also keeps every curve's maximum falling as values are added.
+ *   best value's optimum is the farthest from the range's centre (whereas equally spaced optima at 0.6
+ *   decades left the third value's optimum outside the 1.375-decade peak). This layout also keeps
+ *   every curve's maximum falling as values are added.
  * One study per scientific value, n = floor(T / S) trials each, over the range
  * [CENTER - W/2, CENTER + W/2]. Study j of a design with seed d places its trials at the first n
  * points of a randomly shifted van der Corput sequence seeded with TP.prng.deriveSeed(d, j), and trial
@@ -38,13 +37,11 @@
  * argmin_j E_min(s_j). P is the share of the REPEATS designs, with seeds 1 .. REPEATS, whose pick is
  * the truly best value. curve(S, T) gives P at each width of WIDTHS.
  *
- * (the lead's ruling on the practitioner's finding 3): SIGMA is 0.001, the playbook's retrain
- * spread of about ±0.1% as review notes it, where it was 0.0001. The pick depends on the errors only
- * through their differences over the noise, so the gaps (6 SIGMA) and CURVATURE were scaled by the
- * same factor of 10 (0.0006 to 0.006, and 0.24 to 2.4). Every probability of the repeat designs is
- * therefore unchanged, and so is panel (b)'s depth, sqrt((E - E_min) / CURVATURE). Kept at 0.24, the
- * curvature would leave the default's curve at 98% from 1.25 decades to 5 (measured: 100% at the peak,
- * 98% at 5 decades), with no fall at wide ranges.
+ * Noise scale: SIGMA is 0.001, matching the Playbook's ±0.1% retrain spread. The pick depends
+ * on the errors only through their differences over the noise, so the gaps (6 SIGMA) and CURVATURE
+ * use the corresponding scale (0.006 and 2.4). Every probability of the repeat designs is preserved,
+ * alongside panel (b)'s depth, sqrt((E - E_min) / CURVATURE). (A curvature of 0.24 would leave the
+ * default's curve nearly flat at 98%-100% from 1.25 to 5 decades, with no fall at wide ranges.)
  *
  * Cost (version 1's note): study() calls TP.halton.vanDerCorput. The repeats compute the same
  * numbers directly: in base 2 the only digit permutation that keeps 0 fixed is the identity, so a

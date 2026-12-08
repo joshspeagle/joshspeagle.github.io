@@ -1,46 +1,36 @@
 /*
- * f7-1-reruns.js: figure F7.1, reruns against repeated studies (#fig-reruns), on page 7 #reruns.
+ * f7-1-reruns.js: reruns against repeated studies (#fig-reruns), Part 6 #study-variance.
  *
- * Built on the figure contract of site.js (TP.fig) and the runtime of runtime.js (TP.run)
+ * Built on the figure contract of article.js (TP.fig) and runtime.js (TP.run)
  * in its action form.
  *
- * The model is TP.variance (site/js/lib/variance.js), version 1's variance-components toy in
+ * The model is TP.variance (js/lib/variance.js), a variance-components toy in
  * percentage points of validation error. A run measures the configuration's true value, plus the
  * offset of the study that produced it, plus trial noise. init(preset, seed) draws the candidate's
- * study offset and the incumbent's offset and its five reruns; the candidate has no run at step 0.
+ * study offset and the baseline's (incumbent's) offset and its five reruns; the candidate has no run at step 0.
  * A step is one action: 'rerun' appends one run of the candidate with its own offset and fresh trial
  * noise (TP.variance.rerun), and 'repeat' draws a new study offset and appends the best trial of
  * the repeated study (TP.variance.repeat). The study offset belongs to the configuration the study
  * selected: reruns keep it, so they gather around that configuration's own error, mu + delta +
  * offset, and the figure draws no mark at mu + delta, which no number of reruns reaches. Each step draws from the runtime's generator for
- * TP.prng.deriveSeed(seed, t), as calibration checks.calibrate.js does, so the ledger's
- * default numbers are the ones autoplay's five reruns draw. The record row of step t holds
- * {value, mean, se, n, m}: the value the step appended, the candidate's running mean and its
- * standard error, the candidate's reruns and the repeated studies so far.
+ * TP.prng.deriveSeed(seed, t), so the calibrated default numbers match autoplay's five reruns.
+ * The record row of step t holds {value, mean, se, n, m}: the value the step appended, the
+ * candidate's running mean and its standard error, the candidate's reruns and the repeated studies so far.
  *
  * One panel, "validation error of each run, in percentage points", with three rows on one value
- * axis, CAL.domains.a.x, which covers every preset over seeds 1 to 1,000 and 60 steps of either
- * kind. Row 1 holds the candidate's reruns as filled model-blue markers with their running mean as
- * a 3-px tick and an error bar of one standard error; row 2 the incumbent's reruns as open
+ * axis. Row 1 holds the candidate's reruns as filled model-blue markers with their running mean as
+ * a 3-px tick and an error bar of one standard error; row 2 the baseline's reruns as open
  * third-gold circles with their mean and interval drawn the same way; row 3 the best trials of
  * repeated studies as open fourth-indigo diamonds, and the reader's mark. Each marker's vertical
  * place within its row is the run's jitter, drawn with it by the model. The brackets "trial
  * variance" (over the candidate's reruns) and "study and trial variance" (over the candidate's
- * running mean and every point of row 3; phone form "study + trial") stand exactly while rows 1
+ * running mean and every point of row 3; phone form "study + trial") stand while rows 1
  * and 3 both hold points.
  *
  * The reader's mark is figure state outside params. A press, a tap or
  * Enter on the panel's reading element at a place of row 3 sets it to the value read there; it is
  * then a handle on row 3 along the value axis, in steps of MARK_SNAP. snapshot and restore keep it,
  * clear (Reset and printing) removes it, and it is never written to the URL.
- *
- * Work-order exceptions:
- * 1. LIMIT (60) is the figure's constant, as states it; the calibration's LIMIT, which
- *      its domain sweep uses, must change with it (F5.2 keeps its LIMIT the same way).
- *   2. A value outside CAL.domains.a.x, which a seed beyond 1,000 can draw, stands at the frame's
- * edge; the readout and the data table give its value.
- *   3. The reading element of row 3 reads places every MARK_SNAP along the value axis as well as
- *      the drawn diamonds, so that a press anywhere on row 3 finds a value to mark.
  */
 (function (global) {
   'use strict';
@@ -211,13 +201,12 @@ var CAL = {
   function by(name) { return function (v) { return TP.fmt.byName(name)(v); }; }
   var f2 = by('fixed2');
 
-  /** The readout, ending "and no study has been repeated" while m is 0. No verdict. From
-      the second rerun it gives the standard error of the difference of the two rerun means, the
-      site's adoption yardstick; the incumbent's mean then stands in the difference.
-      At most 29 words. */
+  /** The readout, ending "and no study has been repeated" while m is 0. From
+      the second rerun it gives the standard error of the difference of the two rerun means;
+      the baseline's mean then stands in the difference. At most 29 words. */
   function differenceText(d) {
     var t = f2(Math.abs(d));
-    return t === '0.00' ? 'equal to the incumbent\'s' : t + (d < 0 ? ' below' : ' above') + ' the incumbent\'s';
+    return t === '0.00' ? 'equal to the baseline\'s' : t + (d < 0 ? ' below' : ' above') + ' the baseline\'s';
   }
   function readoutText(s) {
     if (!s) return '';
@@ -226,7 +215,7 @@ var CAL = {
     var head = c.n
       ? 'After ' + fmt.int(c.n) + (c.n === 1 ? ' rerun' : ' reruns') + ' the candidate\'s mean is ' + f2(c.mean) + ' points, ' + differenceText(d.value) +
         (d.se != null ? ' (standard error of the difference ' + f2(d.se) + ')' : '')
-      : 'The candidate has no rerun yet, the incumbent\'s mean is ' + f2(i.mean) + ' points over ' + k;
+      : 'The candidate has no rerun yet, the baseline\'s mean is ' + f2(i.mean) + ' points over ' + k;
     var tail = !st.m ? 'and no study has been repeated'
       : st.m === 1 ? 'and 1 repeated study\'s best trial lies at ' + f2(st.lo)
         : 'and ' + fmt.int(st.m) + ' repeated studies\' best trials span ' + f2(st.lo) + ' to ' + f2(st.hi);
@@ -246,8 +235,8 @@ var CAL = {
     q['incumbent-se'] = sm.incumbent.se;
     q['candidate-sd'] = sm.candidate.sd;
     q['incumbent-sd'] = sm.incumbent.sd;
-    /* the candidate's gain, the incumbent's mean minus the candidate's, and the standard error of
-       the difference, the yardstick of the */
+    /* the candidate's gain, the baseline's mean minus the candidate's, and the standard error of
+       the difference */
     q.gain = sm.difference.value == null ? null : -sm.difference.value;
     q['gain-in-se'] = q.gain != null && sm.difference.se ? q.gain / sm.difference.se : null;
     q['se-diff'] = sm.difference.se;
@@ -372,7 +361,7 @@ var CAL = {
        the feature is a point in plot px at the frame's left edge, set below the row's middle by
        half a text height, so that the placer's first candidate, top right, centres the name on
        the row */
-    [['candidate', 'candidate, reruns', 'candidate'], ['incumbent', 'incumbent, reruns', 'incumbent'],
+    [['candidate', 'candidate, reruns', 'candidate'], ['incumbent', 'baseline, reruns', 'baseline'],
       ['studies', 'repeated studies, best trial', 'repeated studies']].forEach(function (r) {
       items.push({ id: 'row-' + r[0], text: r[1], tone: 'ink', series: 'name-' + r[0],
         feature: { type: 'point', px: true, x: 0, y: p.y(ROW[r[0]] + MID) + 0.5 * p.h + 3, r: 1 },
@@ -397,10 +386,8 @@ var CAL = {
       C().markers(p, stu, X, function (d) { return yIn(ROW.studies, d.jitter); },
         { role: 'fourth', series: 'studies', key: function (d, i) { return 's' + (i + 1); } });
     }
-    /* the brackets, computed from the state, exactly while rows 1 and 3 both hold points. The lower
-       bracket spans row 3 and the candidate's mean, and each best trial there carries a new study
-       offset and a new trial draw, so it is named for both spreads (rulings on
-       the reads, page 7) */
+    /* The lower bracket spans row 3 and the candidate's mean, and each best trial there carries
+       a new study offset and a new trial draw, so it is labeled for both spreads. */
     if (cand.length && stu.length) {
       var cv = cand.map(function (d) { return xIn(d.value); }), sv = stu.map(function (d) { return xIn(d.value); });
       C().annotation(p, { kind: 'bracket', id: 'trial-variance', text: 'trial variance', side: 'above',
@@ -447,8 +434,8 @@ var CAL = {
     cand.forEach(function (d, i) { points.push(runPoint('candidate', d, i, 'Candidate, rerun', 'model', 'c')); });
     var m1 = meanPoint('candidate', sm.candidate, 'model', 'candidate');
     if (m1) points.push(m1);
-    inc.forEach(function (d, i) { points.push(runPoint('incumbent', d, i, 'Incumbent, rerun', 'third', 'i')); });
-    var m2 = meanPoint('incumbent', sm.incumbent, 'third', 'incumbent');
+    inc.forEach(function (d, i) { points.push(runPoint('incumbent', d, i, 'Baseline, rerun', 'third', 'i')); });
+    var m2 = meanPoint('incumbent', sm.incumbent, 'third', 'baseline');
     if (m2) points.push(m2);
     stu.forEach(function (d, i) { points.push(runPoint('studies', d, i, 'Repeated study', 'fourth', 's')); });
     return points.concat(placesOf());
@@ -521,23 +508,6 @@ var CAL = {
         }
       },
       readout: function (state) { return readoutText(state); },
-      table: function (state, ctx) {
-        var rows = [], sm = V.summary(state);
-        state.candidate.runs.forEach(function (d, i) { rows.push({ what: 'Candidate, rerun ' + (i + 1), value: d.value }); });
-        state.incumbent.runs.forEach(function (d, i) { rows.push({ what: 'Incumbent, rerun ' + (i + 1), value: d.value }); });
-        state.studies.forEach(function (d, i) { rows.push({ what: 'Repeated study ' + (i + 1) + ', best trial', value: d.value, offset: d.offset }); });
-        rows.push({ what: 'Candidate, mean', value: sm.candidate.mean, se: sm.candidate.se, offset: state.candidate.offset });
-        rows.push({ what: 'Incumbent, mean', value: sm.incumbent.mean, se: sm.incumbent.se, offset: state.incumbent.offset });
-        if (mark != null) rows.push({ what: 'Your mark', value: mark });
-        var num = function (v) { return v == null ? '' : f2(v); };
-        return {
-          columns: [{ key: 'what', label: 'Run' }, { key: 'value', label: 'Validation error, points', format: num },
-            { key: 'se', label: 'Standard error, points', format: num }, { key: 'offset', label: 'Study offset, points', format: num }],
-          rows: rows,
-          caption: 'Every run at ' + (ctx && ctx.counter ? ctx.counter : '') + ', with the trial spread ' + TP.fmt.byName('sig2')(state.trialSd) +
-            ' and the study spread ' + TP.fmt.byName('sig2')(state.studySd) + ' points, at seed ' + ((ctx && ctx.values && ctx.values.seed) || fig.values().seed) + '.'
-        };
-      },
       quantities: function (state) { return quantitiesOf(state); }
     });
     run = TP.run(fig, {

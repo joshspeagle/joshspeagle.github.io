@@ -977,45 +977,6 @@ var CAL = {
         }
       },
       readout: function (state, ctx) { return readoutText(currentValues(ctx), ctx && ctx.t != null ? ctx.t : run ? run.t() : null); },
-      table: function (state, ctx) {
-        var v = currentValues(ctx), rows = [], R = ctx.rows || (run ? run.rows() : []), c = cellOf(v);
-        var F = R.length ? R[R.length - 1].t : 0, eta = etaFn(v), L0 = R.length ? R[0].loss : 1;
-        var want = [];
-        for (var t = 1; t <= Math.min(20, F); t++) want.push(t);
-        for (var e = 1.35; e <= Math.log10(Math.max(F, 1)) + 1e-9; e += 0.05) {
-          var s = Math.round(Math.pow(10, e));
-          if (s > 20 && s <= F && s !== want[want.length - 1]) want.push(s);
-        }
-        [c && c.firstAbove, c && c.divergedAt, v.end, F].forEach(function (s) { if (s != null && s >= 1 && s <= F && want.indexOf(s) < 0) want.push(s); });
-        want.sort(function (a, b) { return a - b; });
-        want.forEach(function (s) {
-          var r = rowAt(R, s);
-          if (!r) return;
-          rows.push({ what: 'Step ' + fmt.int(r.t), lr: eta(r.t), limit: D.limitRate(r.hs), x: etaH(eta(r.t), r.hs), loss: r.loss / L0 });
-        });
-        var S = withCell(strip, v);
-        ROWS.forEach(function (rk) {
-          Object.keys(S[rk] || {}).map(Number).sort(function (a, b) { return a - b; }).forEach(function (W) {
-            var cell = CAL.tables.strip[rk][LIST.indexOf(W)];
-            rows.push({ what: 'Strip: ' + ROW_TEXT[rk] + ', ' + fmt.int(W) + ' steps',
-              outcome: cell.mark === 'cross' ? 'diverged at step ' + fmt.int(cell.divergedAt) : cell.mark === 'filled' ? 'passed; the loss never rose above its start' : 'passed after a rise in the loss' });
-          });
-        });
-        var num = function (f) { return function (x) { return x == null || !isFinite(x) ? '' : f(x); }; };
-        return {
-          columns: [
-            { key: 'what', label: 'Row' },
-            { key: 'lr', label: 'Learning rate', format: num(fmt.lr) },
-            { key: 'limit', label: 'Stability limit 2/μₘₐₓ', format: num(fmt.lr) },
-            { key: 'x', label: 'η·μₘₐₓ', format: num(fmt.sig3) },
-            { key: 'loss', label: 'Loss over its start', format: num(fmt.sig3) },
-            { key: 'outcome', label: 'Attempt on the strip' }
-          ],
-          rows: rows,
-          caption: describe(v) + ', a run of ' + fmt.int(runLength(v.end)) + ' steps computed to step ' + fmt.int(F) +
-            ', sampled at every step to 20 and at 20 steps per decade after, with the steps of its events, then the attempts on the strip.'
-        };
-      },
       quantities: function (state, ctx) { var v = currentValues(ctx); return quantitiesOf(v, withCell(strip, v)); }
     });
     fig.on('settle', commit);

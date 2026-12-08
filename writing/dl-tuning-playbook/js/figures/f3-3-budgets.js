@@ -217,25 +217,6 @@
       '× the minimum steps, and ' + cases(r) + '.';
   }
 
-  function table(state) {
-    var yesNo = function (v) { return v ? 'reaches' : 'misses'; };
-    return {
-      columns: [
-        { key: 'b', label: 'Batch size', format: int },
-        { key: 'examples', label: 'Examples needed, multiple of the minimum', format: sig3 },
-        { key: 'steps', label: 'Steps needed, multiple of the minimum', format: sig3 },
-        { key: 'epoch', label: 'The goal under the epoch budget', format: yesNo },
-        { key: 'step', label: 'The goal under the step budget', format: yesNo },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: state.rows.map(function (r) {
-        return { b: r.b, examples: r.examples, steps: r.steps, epoch: r.epoch, step: r.step, note: r.b === state.batch ? 'pointed batch size' : '' };
-      }),
-      caption: 'Examples and steps needed to reach the goal at each batch size, with B_crit ' + int(CAL.critical) +
-        ', an epoch budget of ' + CAL.epochMultiple + ' times the minimum examples and a step budget of ' + CAL.stepBudget + ' times the minimum steps'
-    };
-  }
-
   function quantities(state) {
     var r = rowOf(state, state.batch);
     var epochOK = BATCHES.filter(function (b) { return passes(b, 'a'); });
@@ -274,7 +255,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

@@ -551,36 +551,6 @@
     return 'At learning rate ' + lr + ' the loss falls without a spike, to ' + fmt.loss(c.minRel) + ' times its starting loss at step ' + fmt.int(c.minStep) + '.';
   }
 
-  function table(state) {
-    var sel = state.rate, pin = fig && fig.pinned && fig.pinned();
-    var rows = CAL.tables.sweep.map(function (r) {
-      var notes = [];
-      var onGrid = GRID.indexOf(r) >= 0;
-      if (!onGrid) notes.push('preset rate, off the grid');
-      if (r === GRID[BEST]) notes.push('best trial');
-      if (near(r.lr, sel)) notes.push('selected');
-      if (pin && near(r.lr, pin.values.rate)) notes.push('pinned');
-      return { lr: r.lr, best: r.minLoss, step: r.minStep, div: r.divergedAt, peak: r.peakEarly, peakStep: r.peakEarlyStep, note: notes.join('; ') };
-    });
-    var dash = function (f) { return function (v) { return v == null ? '–' : f(v); }; };
-    var c = state.curve;
-    return {
-      columns: [
-        { key: 'lr', label: 'Learning rate', format: fmt.lr },
-        { key: 'best', label: 'Best loss over training', format: dash(fmt.loss) },
-        { key: 'step', label: 'Step of the best loss', format: dash(fmt.int) },
-        { key: 'div', label: 'Diverges at step', format: dash(fmt.int) },
-        { key: 'peak', label: 'Highest loss over steps 0 to 100, relative to the start', format: dash(fmt.ratio) },
-        { key: 'peakStep', label: 'Its step', format: dash(fmt.int) },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: rows,
-      caption: 'Each rate run for ' + fmt.int(STEPS) + ' steps, expected loss beneath the observation noise. At the selected rate, ' + fmt.lr(state.rate) +
-        (c.divergedAt != null ? ', the run diverges at step ' + fmt.int(c.divergedAt)
-          : ', the loss relative to its start is ' + fmt.ratio(c.loss20) + ' at step 20 and ' + fmt.ratio(c.loss100) + ' at step 100')
-    };
-  }
-
   function quantities(state) {
     var c = state.curve, b = GRID[BEST], n = GRID[BEST + 1];
     var q = {
@@ -620,7 +590,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

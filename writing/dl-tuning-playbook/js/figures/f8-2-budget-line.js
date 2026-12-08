@@ -194,7 +194,7 @@
       xLabel: function (p) { return p.phone ? 'best step / budget' : 'best step as a fraction of the budget'; },
       yLabel: '',
       /* at phone width 0 and 0.1 stand closer than xMinGap, and the 0.1 tick names the first tenth's
-         edge, so the phone axis keeps 0.1 and leaves 0 to the frame's left edge (reader 8) */
+         edge, so the phone axis keeps 0.1 and leaves 0 to the frame's left edge */
       xTicks: function (d, px) { return px < 400 ? [0.1, 0.5, 0.75, 1] : [0, 0.1, 0.5, 0.75, 1]; },
       xFormat: fmt.tick, yTicks: 'none', grid: 'x',
       aspect: function (w, phone) { return (phone ? 130 : 118) / Math.max(w, 1); },
@@ -364,10 +364,10 @@
     var C = TP.chart, g = strip(p, p.phone, !!pinRows);
     /* In the recap's phone layout a dot near 0.1 stands within its own radius of the first tenth's
        edge (a fraction of 0.088 lies 3 px from it), so the dots inside the first tenth are drawn open
-       and the header's name says so, as F9.1's phone header ties "(bracket)" to its mark */
+       and the header's name says so, tying "(open dots)" to its mark */
     var openFirst = !!(recap && p.phone);
     /* the first tenth is about 30 px wide at phone width, too narrow for its name: the name goes to
-       (b)'s header there, and the axis keeps its 0.1 tick (reader 8) */
+       (b)'s header there, and the axis keeps its 0.1 tick */
     C.window(p, 0, 0.1, { kind: 'highlight', id: 'first-tenth', name: p.phone ? (openFirst ? 'first tenth, 0 to 0.1 (open dots)' : 'first tenth, 0 to 0.1') : 'first tenth', phone: p.phone ? { header: true } : { text: ['first', 'tenth'] }, captionNames: true });
     C.window(p, 0.75, 1, { kind: 'highlight', id: 'last-quarter', name: 'last quarter', phone: { text: ['last', 'quarter'] }, captionNames: true });
     var dots = stack(p, rows, g.live, g.band, false);
@@ -409,39 +409,11 @@
     pb.update();
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout, quantities ---------- */
 
   function readout(state) {
     return 'At a budget of ' + fmt.int(state.budget) + ' steps, ' + state.last + ' of the ' + state.n +
       ' trials’ best steps fall in the last quarter of the run and ' + state.first + ' in the first tenth.';
-  }
-
-  function table(state, ctx) {
-    var trials = trialsOf(state.seed), pinB = ctx && ctx.pin && ctx.pin.values ? ctx.pin.values.budget : null;
-    var pinRows = pinB != null ? bestRows(trials, pinB) : null;
-    var zone = function (r) { var z = zoneOf(r); return z === 'first' ? 'first tenth' : z === 'last' ? 'last quarter' : ''; };
-    var cols = [
-      { key: 'trial', label: 'Trial', format: String },
-      { key: 'step', label: 'Best step at ' + fmt.int(state.budget) + ' steps', format: fmt.int },
-      { key: 'value', label: 'Best validation error', format: fmt.err },
-      { key: 'fraction', label: 'Fraction of the budget', format: fmt.frac },
-      { key: 'zone', label: 'Window' }
-    ];
-    if (pinRows) {
-      cols.push({ key: 'pstep', label: 'Best step at the pinned ' + fmt.int(pinB) + ' steps', format: fmt.int });
-      cols.push({ key: 'pfraction', label: 'Fraction of the pinned budget', format: fmt.frac });
-      cols.push({ key: 'pzone', label: 'Window at the pinned budget' });
-    }
-    return {
-      columns: cols,
-      rows: state.rows.map(function (r, i) {
-        var out = { trial: r.index + 1, step: r.step, value: r.value, fraction: r.fraction, zone: zone(r) };
-        if (pinRows) { var q = pinRows[i]; out.pstep = q.step; out.pfraction = q.fraction; out.pzone = zone(q); }
-        return out;
-      }),
-      caption: 'Each trial’s best evaluation at or before a budget of ' + fmt.int(state.budget) + ' steps, with evaluations every ' +
-        fmt.int(M().INTERVAL) + ' steps, seed ' + state.seed + (pinRows ? ', beside the pinned budget of ' + fmt.int(pinB) + ' steps' : '')
-    };
   }
 
   function quantities(state, ctx) {
@@ -480,7 +452,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

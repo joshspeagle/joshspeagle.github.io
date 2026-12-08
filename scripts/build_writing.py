@@ -244,12 +244,13 @@ def _populate_header_and_pager(
     text: str, rel_in_series: str, repo_rel: str, series_rel: str, manifest: dict
 ) -> str:
     pages = manifest.get("pages", [])
+    is_standalone = bool(manifest.get("standalone", False))
     numbered = [p for p in pages if not p.get("unnumbered")]
     cur_idx = next((i for i, p in enumerate(pages) if p["file"] == rel_in_series), -1)
     page = pages[cur_idx] if cur_idx >= 0 else None
 
     part_badge = ""
-    if page and not page.get("unnumbered"):
+    if not is_standalone and page and not page.get("unnumbered"):
         part_num = next((i + 1 for i, p in enumerate(numbered) if p["file"] == rel_in_series), 0)
         part_badge = f'<span class="where">Part {part_num} of {len(numbered)}</span>'
     elif rel_in_series == manifest.get("designSheetPage"):
@@ -258,7 +259,11 @@ def _populate_header_and_pager(
     owner = html.escape(manifest.get("ownerName", "Josh Speagle"))
     wlabel = html.escape(manifest.get("writingLabel", "Writing"))
     short = html.escape(manifest.get("shortTitle", "Notes"))
+    fc_page = manifest.get("flowchartPage")
     ref_page = manifest.get("referencePage", "pages/reference.html")
+
+    if not part_badge and fc_page and rel_in_series == fc_page:
+        part_badge = '<span class="where">Flowchart</span>'
 
     # Ensure main has an id and link static skip link to it.
     text = re.sub(
@@ -270,6 +275,26 @@ def _populate_header_and_pager(
     main_id_m = re.search(r'<main\b[^>]*\bid="([^"]+)"', text)
     main_id = main_id_m.group(1) if main_id_m else "content"
 
+    if is_standalone:
+        nav_html = (
+            f'<nav aria-label="Post navigation" id="site-nav" class="site-nav">'
+            f'<a class="btn small" href="{repo_rel}writing.html">&larr; All writing</a>'
+            f"</nav>"
+        )
+    else:
+        fc_link = (
+            f'<a class="btn small" href="{series_rel}{fc_page}">Flowchart</a>'
+            if fc_page
+            else ""
+        )
+        nav_html = (
+            f'<nav aria-label="Series navigation" id="site-nav" class="site-nav">'
+            f'<a class="btn small" href="{series_rel}index.html">Contents</a>'
+            f"{fc_link}"
+            f'<a class="btn small" href="{series_rel}{ref_page}">Reference</a>'
+            f"</nav>"
+        )
+
     header_inner = (
         f'<a class="skip" href="#{html.escape(main_id)}">Skip to content</a>'
         f'<div class="header-brand-group">'
@@ -280,10 +305,7 @@ def _populate_header_and_pager(
         f'<a class="brand" href="{series_rel}index.html"><span class="brand-series">{short}</span></a>'
         f"{part_badge}"
         f"</div>"
-        f'<nav aria-label="Series navigation" id="site-nav" class="site-nav">'
-        f'<a class="btn small" href="{series_rel}index.html">Contents</a>'
-        f'<a class="btn small" href="{series_rel}{ref_page}">Reference</a>'
-        f"</nav>"
+        f"{nav_html}"
     )
     text = re.sub(
         r'(<header\s+class="site-header"[^>]*>)[\s\S]*?(</header>)',
@@ -496,9 +518,10 @@ def build_all() -> int:
         refs = load_refs(series_dir / "js/refs.js")
 
         rel_files = [p["file"] for p in manifest.get("pages", [])]
-        ds = manifest.get("designSheetPage")
-        if ds and ds not in rel_files and (series_dir / ds).exists():
-            rel_files.append(ds)
+        for aux_key in ("flowchartPage", "designSheetPage"):
+            aux = manifest.get(aux_key)
+            if aux and aux not in rel_files and (series_dir / aux).exists():
+                rel_files.append(aux)
 
         for rel_file in rel_files:
             html_path = series_dir / rel_file
@@ -517,7 +540,7 @@ def build_all() -> int:
             text = re.sub(r'(<body\b[^>]*?)\s+data-theme="auto"', r"\1", text)
 
             has_flowmap = (
-                'class="playbook-map"' in text
+                'class="playbook-map' in text
                 or "flowmap.js" in text
                 or "playbook-map.js" in text
             )

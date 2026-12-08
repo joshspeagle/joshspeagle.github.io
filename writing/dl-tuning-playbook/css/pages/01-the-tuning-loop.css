@@ -85,10 +85,82 @@ figure.schematic .loop-cycle-return span { background: var(--bg-elev, var(--surf
 .range-sketch .rs-opt { fill: var(--fourth); }
 .range-sketch .rs-gap { stroke: var(--data); stroke-width: 2.4; }
 .range-sketch .rs-floor { stroke: var(--data); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.range-sketch .rs-axis-lbl, .axis-sketch .ax-axis-lbl { font: 500 11.5px var(--font); fill: var(--ink-3); }
+.range-sketch .rs-gap-lbl { font: 650 12px var(--font); fill: var(--data-label); }
 @media (max-width: 639px) {
   .range-sketch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .range-sketch-panel svg { max-width: 340px; margin: 0 auto; }
   .range-sketch-panel p { font-size: 0.9rem; }
+}
+
+/* ---------- Figure 3: axis plot sketch (healthy vs clipped) ---------- */
+.axis-sketch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 6px 0 4px; }
+.axis-sketch-panel svg { display: block; width: 100%; height: auto; overflow: visible; }
+.axis-sketch-panel p { font-size: 0.92rem; line-height: 1.45; color: var(--ink-2); margin: 4px 0 0; }
+.axis-sketch-panel p strong { color: var(--ink); }
+.axis-sketch .ax-band { fill: var(--reader-wash); stroke: var(--reader); stroke-width: 1; stroke-dasharray: 3 3; }
+.axis-sketch .ax-band-name { font: 600 13.5px var(--font); fill: var(--reader); }
+.axis-sketch .ax-axis { stroke: var(--axis); stroke-width: 1.2; }
+.axis-sketch .ax-curve { fill: none; stroke: var(--context); stroke-width: 1.6; stroke-dasharray: 4 3; }
+.axis-sketch .ax-trial { fill: var(--model); stroke: var(--surface); stroke-width: 1.4; }
+.axis-sketch .ax-ring { fill: none; stroke: var(--energy); stroke-width: 2.2; }
+.axis-sketch .ax-arrow { stroke: var(--data); stroke-width: 2; }
+.axis-sketch .ax-arrow-head { fill: var(--data); }
+.axis-sketch .ax-hint { font: 650 12.5px var(--font); fill: var(--data-label); }
+@media (max-width: 639px) {
+  .axis-sketch { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .axis-sketch-panel svg { max-width: 340px; margin: 0 auto; }
+}
+
+/* ---------- Figure 5: role-shift matrix ---------- */
+.role-matrix-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--surface);
+  margin: 4px 0 6px;
+}
+.role-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+.role-matrix th,
+.role-matrix td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.role-matrix thead th {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--ink);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-2);
+}
+.role-matrix thead th small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 500;
+  font-size: 0.78rem;
+  color: var(--ink-3);
+}
+.role-matrix tbody tr:last-child th,
+.role-matrix tbody tr:last-child td {
+  border-bottom: 0;
+}
+.role-matrix tbody th {
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.role-matrix .role-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  color: var(--ink-3);
 }
 
 /* ---------- role colors in the prose ---------- */

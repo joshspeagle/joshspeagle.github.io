@@ -5,30 +5,6 @@
 ul.p05-questions { padding-left: 1.2em; }
 ul.p05-questions li { margin-bottom: 0.45em; }
 
-/* ---------- Figure: three plots ---------- */
-.p05-plots {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 12px;
-}
-.p05-plot-card {
-  background: var(--surface); border: 1px solid var(--grid); border-radius: 6px; padding: 12px 14px 12px;
-}
-.p05-plot-card svg.p05-mini { display: block; width: 100%; height: auto; max-height: 120px; margin-bottom: 6px; }
-.p05-plot-card h3 { font-family: var(--font-serif); font-size: 1.02rem; line-height: 1.3; margin: 0 0 4px; }
-.p05-plot-card p { font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); margin: 0 0 6px; }
-.p05-plot-card p.p05-answers { color: var(--ink); font-weight: 600; margin: 0; }
-.p05-mini .mini-axis { fill: none; stroke: var(--ink-3); stroke-width: 1.4; }
-.p05-mini .mini-dots circle { fill: var(--ink-3); opacity: 0.7; }
-.p05-mini .mini-best circle { fill: var(--model); }
-.p05-mini .mini-x path { stroke: var(--accent); stroke-width: 1.8; fill: none; }
-.p05-mini .mini-train { fill: none; stroke: var(--third); stroke-width: 2.2; stroke-dasharray: 5 4; }
-.p05-mini .mini-val { fill: none; stroke: var(--model); stroke-width: 2.4; }
-.p05-mini .mini-line { fill: none; stroke: var(--model); stroke-width: 2.2; }
-@media (max-width: 760px) {
-  .p05-plots { grid-template-columns: 1fr; }
-  .p05-plot-card { display: grid; grid-template-columns: 120px 1fr; gap: 0 12px; align-items: start; }
-  .p05-plot-card svg.p05-mini { grid-row: 1 / span 3; margin: 2px 0 0; }
-}
-
 /* ---------- Figure: training-curve symptoms ---------- */
 .sym-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.86rem; color: var(--ink-2); margin: 0 0 8px; }
 .sym-key { display: inline-block; width: 26px; height: 0; margin-right: 6px; vertical-align: middle; }
@@ -96,9 +72,5 @@ ul.p05-questions li { margin-bottom: 0.45em; }
 .fig-pb-pair img { max-width: 100%; width: 100%; height: auto; background: #fff; border-radius: 4px; border: 1px solid var(--grid); }
 @media (max-width: 560px) { .fig-pb-pair { grid-template-columns: 1fr; } }
 
-/* ---------- Density calculator ---------- */
-.p05-calc .scrub-calc-prose { margin: 0; }
-
 /* ---------- In practice ---------- */
 .p05-practice-quote { margin-top: 1rem; border-left: 3px solid var(--grid); padding-left: 14px; color: var(--ink-2); }
-.p05-then { color: var(--model-label, var(--model)); font-weight: 700; margin: 0 4px; }

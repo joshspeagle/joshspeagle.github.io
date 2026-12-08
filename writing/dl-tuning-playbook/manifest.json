@@ -10,6 +10,7 @@
   "baseUrl": "https://joshspeagle.com/writing/dl-tuning-playbook/",
   "noindex": true,
   "pagesPrefix": "pages/",
+  "flowchartPage": "pages/flowchart.html",
   "referencePage": "pages/reference.html",
   "designSheetPage": "design-sheet.html",
   "sourceTitle": "Deep Learning Tuning Playbook",

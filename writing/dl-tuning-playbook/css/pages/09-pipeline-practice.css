@@ -14,25 +14,25 @@ main.page .p09-list { padding-left: 1.2em; }
 main.page .p09-list li { margin-bottom: 0.45em; }
 
 p.p09-ours-tag {
-  font-size: 0.9rem; color: var(--ink-2); margin: -0.2rem auto 0.9rem;
+  font-size: 0.9rem; color: var(--ink-2); margin: 0 auto 0.9rem;
   display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
 }
-p.p09-ours-tag > span, em.p09-ours {
+p.p09-ours-tag > span {
   font: 650 0.74rem/1.3 var(--font); font-style: normal; letter-spacing: 0.02em;
   color: var(--fourth-label); background: var(--fourth-tint);
   border: 1px solid color-mix(in srgb, var(--fourth) 35%, transparent);
   border-radius: 999px; padding: 2px 9px; white-space: nowrap;
 }
-em.p09-ours { margin-left: 4px; font-size: 0.7rem; padding: 1px 7px; }
 
-/* ---------- Figure 1: smoke tests ---------- */
-.p09-smoke {
-  list-style: none; margin: 6px 0 10px; padding: 0;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+/* ---------- Inline smoke tests ---------- */
+main.page .p09-smoke {
+  list-style: none; margin: 1.2rem auto 1.4rem; padding: 0;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
   counter-reset: none;
 }
 .p09-smoke-step {
-  position: relative; background: var(--surface); border: 1px solid var(--grid); border-radius: 8px;
+  position: relative; background: var(--surface); border: 1px solid var(--border-2);
+  border-top: 2.5px solid var(--model); border-radius: 8px;
   padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 6px;
 }
 .p09-smoke-num {
@@ -60,7 +60,7 @@ main.page .p09-smoke-title { font: 650 1rem/1.3 var(--font); margin: 2px 0 0; co
 .p09-art-label { font: 600 13px var(--font); fill: var(--third-label); }
 .p09-art-batch { fill: var(--surface-2); stroke: var(--ink-2); stroke-width: 1.3; stroke-linecap: round; }
 
-/* ---------- Figure 2: input timeline ---------- */
+/* ---------- Figure 1: input timeline ---------- */
 .p09-tl { margin: 4px 0 2px; flex: 1 1 100%; min-width: 0; width: 100%; }
 .p09-tl-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.82rem; color: var(--ink-2); margin: 0 0 8px; }
 .p09-tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -98,8 +98,8 @@ main.page .p09-smoke-title { font: 650 1rem/1.3 var(--font); margin: 2px 0 0; co
 .p09-tl-meter-val.is-in { fill: #fff; }
 :root[data-theme="dark"] .p09-tl-meter-val.is-in { fill: var(--bg); }
 
-/* ---------- Figure 3: evaluation settings ---------- */
-.p09-evalset { margin: 6px 0 8px; }
+/* ---------- Inline evaluation settings ---------- */
+.p09-evalset { margin: 1.2rem auto 1.4rem; }
 .p09-evalset-axis {
   display: flex; justify-content: space-between; gap: 12px; font-size: 0.8rem; color: var(--ink-3);
   border-bottom: 1.5px solid var(--axis); padding-bottom: 4px; margin-bottom: 10px; position: relative;
@@ -110,7 +110,7 @@ main.page .p09-smoke-title { font: 650 1rem/1.3 var(--font); margin: 2px 0 0; co
 }
 .p09-evalset-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .p09-evalset-card {
-  background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px; padding: 12px 13px;
   display: flex; flex-direction: column; gap: 4px; color: var(--ink-2);
 }
 .p09-evalset-card.is-focus { border-color: var(--model); box-shadow: inset 0 3px 0 var(--model); }
@@ -119,7 +119,7 @@ main.page .p09-evalset-card h3 { font: 650 1rem/1.3 var(--font); margin: 2px 0 0
 .p09-evalset-card p { margin: 0; font-size: 0.86rem; line-height: 1.45; }
 .p09-evalset-verdict { margin-top: auto !important; padding-top: 6px; border-top: 1px dashed var(--grid); color: var(--ink); }
 
-/* ---------- Figure 5: padding ---------- */
+/* ---------- Figure 3: padding ---------- */
 .p09-pad { display: grid; gap: 8px; margin: 8px 0 4px; }
 .p09-pad-batch { display: grid; grid-template-columns: 4.6rem auto 1fr; align-items: center; gap: 12px; }
 .p09-pad-name { font-size: 0.86rem; color: var(--ink-2); }
@@ -139,7 +139,7 @@ main.page .p09-evalset-card h3 { font: 650 1rem/1.3 var(--font); margin: 2px 0 0
 .p09-pad-wkey { font-family: var(--mono); }
 .p09-pad-math { margin: 4px 0 2px; }
 
-/* ---------- Figure 6: rare-class unit chart ---------- */
+/* ---------- Figure 4: rare-class unit chart ---------- */
 .p09-units { display: grid; gap: 10px; margin: 8px 0 6px; }
 .p09-units-row { display: grid; grid-template-columns: 3.6rem auto 1fr; align-items: center; gap: 12px; }
 .p09-units-name { font-size: 0.86rem; color: var(--ink-2); font-weight: 600; }
@@ -150,7 +150,7 @@ main.page .p09-evalset-card h3 { font: 650 1rem/1.3 var(--font); margin: 2px 0 0
 .p09-units-val { font-size: 0.88rem; color: var(--ink-2); }
 .p09-units-val b { display: block; font: 700 1.15rem var(--font); color: var(--ink); font-variant-numeric: tabular-nums; }
 
-/* ---------- Figure 7: checkpoint buffer ---------- */
+/* ---------- Figure 5: checkpoint buffer ---------- */
 .p09-ckpt { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 18px; align-items: center; margin: 4px 0 6px; }
 .p09-ckpt-plot { min-width: 0; }
 .p09-sch-svg { display: block; overflow: visible; }
@@ -184,7 +184,7 @@ main.page .p09-evalset-card h3 { font: 650 1rem/1.3 var(--font); margin: 2px 0 0
 .p09-ckpt-val { font-family: var(--mono); font-size: 0.82rem; }
 .p09-ckpt-buffer-foot { font-size: 0.8rem; color: var(--ink-3); margin-top: 6px; }
 
-/* ---------- Figure 8: tracking spreadsheet ---------- */
+/* ---------- Figure 6: tracking spreadsheet ---------- */
 .p09-sheet-wrap {
   position: relative; overflow-x: auto; margin: 6px 0 10px;
   border: 1px solid var(--border-2); border-radius: 6px; background: var(--surface);
@@ -217,7 +217,7 @@ th.p09-sheet-rn, .p09-sheet-letters th:first-child {
   gap: 4px 18px; font-size: 0.84rem; color: var(--ink-2);
 }
 
-/* ---------- Figure 9: normalization grids ---------- */
+/* ---------- Figure 7: normalization grids ---------- */
 .p09-norm { margin: 4px 0 8px; }
 .p09-norm-axes { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-3); margin-bottom: 8px; }
 .p09-norm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -243,9 +243,13 @@ main.page .p09-norm-name { font: 650 0.95rem/1.25 var(--font); margin: 0; color:
 .p09-norm-dep b.yes { color: var(--data-label); }
 .p09-norm-dep b.no { color: var(--fifth-label); }
 
-/* ---------- Figure 10: multi-host matrix ---------- */
-.p09-hosts { display: grid; gap: 6px; margin: 6px 0 10px; font-size: 0.86rem; }
-.p09-hosts-row { display: grid; grid-template-columns: minmax(170px, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+/* ---------- Inline multi-host matrix ---------- */
+.p09-hosts {
+  display: grid; gap: 6px; margin: 1.2rem auto 1.4rem; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--border-2); border-radius: 8px;
+  font-size: 0.84rem;
+}
+.p09-hosts-row { display: grid; grid-template-columns: minmax(144px, 1.35fr) repeat(4, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
 .p09-hosts-head span { font-weight: 650; color: var(--ink-2); font-size: 0.82rem; display: flex; align-items: center; gap: 6px; }
 .p09-host-h { justify-content: center; }
 .p09-host-h .p09-icon { width: 17px; height: 17px; color: var(--ink-3); }
@@ -279,17 +283,17 @@ main.page .p09-norm-name { font: 650 0.95rem/1.25 var(--font); margin: 0; color:
 /* ---------- responsive ---------- */
 @media (max-width: 860px) {
   .p09-norm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .p09-hosts-row { grid-template-columns: minmax(120px, 1.2fr) repeat(4, minmax(0, 1fr)); }
+  .p09-hosts-row { grid-template-columns: minmax(122px, 1.25fr) repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  .p09-smoke { grid-template-columns: 1fr; }
+  main.page .p09-smoke { grid-template-columns: 1fr; }
   .p09-smoke-art { margin: 0 0 0 auto; }
   .p09-ckpt { grid-template-columns: 1fr; }
   .p09-evalset-row { grid-template-columns: 1fr; }
   .p09-sheet-key { grid-template-columns: 1fr; }
 }
 @media (max-width: 639px) {
-  .p09-hosts { font-size: 0.8rem; }
+  .p09-hosts { padding: 10px 12px; font-size: 0.8rem; }
   .p09-hosts-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .p09-hosts-row > .p09-rule { grid-column: 1 / -1; padding: 6px 0 0; }
   .p09-hosts-head > span:first-child { display: none; }

@@ -390,7 +390,7 @@
 
   /*
    * trace({schedule, steps, params, every, keyframe}): the run stepped exactly, as run({exact: true})
-   * steps it, for the figures that play it on the runtime (F9.2's compute).
+   * steps it, for figures that play runs on the runtime (such as Part 8's warmup figure).
    *   rows: {t, loss, hs, eta, gnorm}, parallel Float64Arrays at every multiple of `every` (default 1)
    *     from step 0, and at the last step computed (the end, or the divergence step) when it is not one.
    *     eta[k] is the printed rate of the step from t[k] to t[k] + 1, schedule(t[k]); gnorm[k] is the root of
@@ -410,7 +410,7 @@
    *   from step 0. The arithmetic is the same, so r's rows followed by the continuation's equal one
    *   trace to N2 when every is 1 (with a larger every, r's end row at a step that is not a multiple
    *   of every is one the single trace does not have). A diverged r, or N2 <= r.steps, gives no rows.
-   *   F9.2 extends its cached runs this way, so that no single frame traces a whole long run.
+   *   The warmup figure extends its cached runs this way, so that no single frame traces a whole long run.
    */
   function trace(opts) {
     opts = opts || {};

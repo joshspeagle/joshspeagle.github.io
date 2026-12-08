@@ -82,3 +82,33 @@ main.page .series-act-head p { grid-column: 2; margin: 0; font-size: 0.93rem; co
 /* ---------- also on this site ---------- */
 .index-more { padding-left: 1.1rem; }
 .index-more li { margin: 0 0 0.4rem; }
+
+/* ---------- flowchart entry launcher ---------- */
+.flowchart-entries {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  margin: 1.1rem 0 1rem;
+}
+.flowchart-entry-card {
+  display: grid; gap: 3px; padding: 14px 16px;
+  border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface);
+  color: var(--ink); text-decoration: none;
+}
+.flowchart-entry-card:hover,
+.flowchart-entry-card:focus-visible {
+  border-color: var(--reader);
+  background: color-mix(in srgb, var(--reader-wash) 45%, var(--surface));
+  color: var(--ink);
+}
+.flowchart-entry-kicker {
+  font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--reader);
+}
+.flowchart-entry-title {
+  font-family: var(--font-serif); font-size: 1.06rem; font-weight: 650; line-height: 1.28;
+}
+.flowchart-entry-desc {
+  font-size: 0.88rem; line-height: 1.48; color: var(--ink-2);
+}
+@media (max-width: 639px) {
+  .flowchart-entries { grid-template-columns: 1fr; }
+}

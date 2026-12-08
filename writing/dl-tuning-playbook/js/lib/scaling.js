@@ -29,8 +29,8 @@
  *
  * B_CRIT is F3.3's B_crit, calibrated in : 320, the
  * B_crit of F3.2's preset "beyond" (critical batch size 64), so F3.3 draws a curve F3.2 draws. F3.2's
- * default B_crit, 20,480, would put the step budget's cut off the axis. EPOCH_MULTIPLE keeps version
- * 1's value, which C4 confirmed. The knee is F3.1's saturating preset, read from TP.throughput when
+ * step budget's cut off the axis. EPOCH_MULTIPLE keeps version 1's value. The knee is the
+ * saturating preset, read from TP.throughput when
  * a function is called, so the order of the script tags does not matter.
  */
 (function (global) {

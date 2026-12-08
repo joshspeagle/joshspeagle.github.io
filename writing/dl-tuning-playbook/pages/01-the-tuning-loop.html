@@ -5,22 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>Tuning a network one question at a time · Notes on the Deep Learning Tuning Playbook</title>
-  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's incremental tuning loop: scoring a run by its best checkpoint, reading a study, fair comparisons through scientific, nuisance and fixed hyperparameters, and spending a fixed budget of trials.">
+  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's experimental loop: asking one question per round, logging and scoring runs fairly, separating scientific and nuisance hyperparameters, and budgeting trials.">
   <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
   <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
   <link rel="stylesheet" href="../../../assets/css/fonts.css">
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
-  <link rel="stylesheet" href="../css/figures/fig-checkpoint.css">
-  <link rel="stylesheet" href="../css/figures/fig-study.css">
-  <link rel="stylesheet" href="../css/figures/fig-roles.css">
-  <link rel="stylesheet" href="../css/figures/fig-spread.css">
   <link rel="stylesheet" href="../css/pages/01-the-tuning-loop.css">
 </head>
 <body data-page="pages/01-the-tuning-loop.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 1 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 1 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
 
   <main id="content" class="page">
     <header class="post-header">
@@ -29,38 +24,46 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <span><a href="https://github.com/google-research/tuning_playbook#a-scientific-approach-to-improving-model-performance" target="_blank" rel="noopener">Notes on the Playbook's section on a scientific approach to improving model performance ↗</a></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#a-scientific-approach-to-improving-model-performance" target="_blank" rel="noopener">Playbook &middot; Scientific approach ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=p_roles&amp;post=1">One goal &amp; roles</a>
+        <a class="map-strip-step" href="flowchart.html?step=p_space&amp;post=1">Ranges &amp; budget</a>
+        <a class="map-strip-step" href="flowchart.html?step=p_qrand&amp;post=1">Quasi-random</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=1">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Don't tweak five settings at once or hand your whole config to an overnight sweep. Ask one answerable question per round, log and score every run consistently, retune nuisance hyperparameters (like learning rate) fairly for each candidate, and balance candidates, search width, and sampling density within your trial budget.</p>
+    </aside>
 
     <p class="lede">
-      Suppose you have a network that trains and a validation score you want to improve. The tempting next move is to change several settings at once, or hand every choice in the config to an automated search overnight. Either move can lower the score, but neither explains <em>why</em>, and that missing insight makes every later decision harder. The Playbook argues instead for a slower loop where each round asks one question and is designed so its answer can be trusted. In this first post, I work through the four pieces that make that loop function: scoring one run, reading a set of runs together, comparing options fairly, and budgeting trials.
+      You have a neural network that trains, and you want it to do better. The trouble is figuring out what to change first. There's a huge space of options sitting in front of you (architecture tweaks, regularization, optimizer settings, training schedules, and smaller heuristics). Most of us don't start with an intuitive feel for how those pieces interact. So where do you actually start?
     </p>
-
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Ask one question per round:</strong> Change one isolated group of settings around a concrete goal instead of scrambling everything together (<a href="#incremental">One question per round</a>).</li>
-        <li><strong>Score by the best checkpoint:</strong> Evaluate periodically and keep the lowest validation error on a consistent schedule across compared runs (<a href="#trial-result">Scoring one training run</a>).</li>
-        <li><strong>Tune nuisance parameters separately:</strong> Search learning rate and related optimizer settings independently for each candidate so defaults never skew the ranking (<a href="#roles">Making a comparison fair</a>).</li>
-        <li><strong>Balance range against density:</strong> Split your trial budget over a window wide enough to catch each optimum without starving the valley floor (<a href="#budget">Spending a fixed budget</a>).</li>
-      </ul>
-    </aside>
 
     <article class="post-body">
 
       <section class="prose" id="incremental">
         <h2 id="sec-loop">One question per round</h2>
         <p>
-          Take a concrete situation. Validation accuracy has stalled a few points short of your target, and ideas pile up: switch optimizers, add dropout, add a learning-rate decay schedule, or deepen the network. If you try all four in one run and gain half a percent, you learn little. One change might drive the entire gain while another quietly hurts accuracy and slows training down.
+          When validation error stalls, the tempting move is to try a handful of promising edits at the same time: swap the optimizer, add dropout, add a decay schedule, and make the network deeper. Even if the score improves, you come away with almost no understanding of why. One edit might be carrying all the gain while another slows training down or hurts generalization.<span class="sidenote">I've been guilty of this more times than I'd like to admit. You get excited, stack three "obviously good" tweaks into one overnight run, the loss drops, and a week later you discover one of those tweaks was actually dragging the whole model down.</span>
         </p>
         <p>
-          The opposite strategy hands every hyperparameter to an automated search and lets the algorithm sort things out. Godbole and colleagues consider that impractical because the configuration space is so large. In their words, there are not yet "any algorithms sophisticated enough to efficiently search this space without human guidance." Even a coarse grid with three values across twelve hyperparameters has $3^{12} = 531{,}441$ points, so 50 or 100 runs barely sample it.
+          The opposite extreme is handing every hyperparameter to an automated black-box search and letting compute sort it out. Godbole and colleagues argue against that because the configuration space grows explosively. Even a coarse 3-point grid over 12 hyperparameters has $3^{12} = 531{,}441$ configurations, so 50 or 100 runs barely scratch the surface. In their words, there are not yet "any algorithms sophisticated enough to efficiently search this space without human guidance."
         </p>
         <p>
-          What the Playbook proposes instead is an <dfn data-concept="incremental-strategy">incremental tuning strategy</dfn> (<a href="https://github.com/google-research/tuning_playbook#the-incremental-tuning-strategy" target="_blank" rel="noopener">the Playbook's section ↗</a>). You begin from a simple configuration that already works and improve it over a sequence of <dfn data-concept="round">rounds</dfn>, each asking one narrow question. Within a round you run a <dfn data-concept="study">study</dfn>, the Playbook's term for a set of training runs at different hyperparameter settings, where each run is a <dfn data-concept="trial">trial</dfn>. When the evidence says a change helps, you adopt it into your baseline configuration; the Playbook calls that update a <dfn data-concept="launch">launch</dfn> whether or not anything ships.
+          Instead, the Playbook recommends an <dfn data-concept="incremental-strategy">incremental tuning strategy</dfn> (<a href="https://github.com/google-research/tuning_playbook#the-incremental-tuning-strategy" target="_blank" rel="noopener">the Playbook's section ↗</a>). Start from a simple baseline that already works and improve it over a sequence of <dfn data-concept="round">rounds</dfn>, each designed around one narrow, answerable question. Inside a round you run a <dfn data-concept="study">study</dfn> (a batch of training runs across hyperparameter settings), where each run is a <dfn data-concept="trial">trial</dfn>. When the evidence says a change helps, you adopt it into your baseline; the Playbook calls that update a <dfn data-concept="launch">launch</dfn>.
         </p>
 
         <blockquote class="playbook">
@@ -69,7 +72,7 @@
         </blockquote>
 
         <p id="round-goal">
-          Each round cycles through the four steps in <a href="#fig-loop" class="figref" data-static-figref="1">Figure 1</a>, and the first decides whether the other three can succeed. The Playbook asks for a <dfn data-concept="round-goal">goal</dfn> narrow enough that one round can make real progress on it. Examples range from testing one potential improvement (a regularizer or preprocessing step), to mapping one hyperparameter such as an activation function, to greedily lowering validation error late in a project (<a href="https://github.com/google-research/tuning_playbook#choosing-the-goal-for-the-next-round-of-experiments" target="_blank" rel="noopener">choosing the goal ↗</a>).
+          Each round moves through the four steps in <a href="#fig-loop" class="figref" data-static-figref="1">Figure 1</a>, starting with picking a <dfn data-concept="round-goal">goal</dfn> narrow enough that one experiment can cleanly settle it (<a href="https://github.com/google-research/tuning_playbook#choosing-the-goal-for-the-next-round-of-experiments" target="_blank" rel="noopener">choosing the goal ↗</a>).
         </p>
       </section>
 
@@ -83,19 +86,19 @@
           <ol class="loop-cycle-steps">
             <li class="loop-cycle-step" data-step="1">
               <svg class="loop-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" class="fill"/></svg>
-              <div><h3>Pick one goal</h3><p>One question the round can answer, such as "does dropout help?"</p></div>
+              <div><h3>Pick one goal</h3><p>One answerable question, such as "does dropout help?"</p></div>
             </li>
             <li class="loop-cycle-step" data-step="2">
               <svg class="loop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="13" width="3.5" height="7.5" rx="0.6"/><rect x="10.25" y="8.5" width="3.5" height="12" rx="0.6"/><rect x="17" y="4" width="3.5" height="16.5" rx="0.6"/></svg>
-              <div><h3>Design and run a study</h3><p>A set of trials that compares the options fairly.</p></div>
+              <div><h3>Design and run a study</h3><p>Compare options fairly with interacting settings retuned.</p></div>
             </li>
             <li class="loop-cycle-step" data-step="3">
               <svg class="loop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4v16.5h17"/><circle cx="8" cy="9" r="1.4" class="fill"/><circle cx="11.5" cy="14" r="1.4" class="fill"/><circle cx="15" cy="15.5" r="1.4" class="fill"/><circle cx="18.5" cy="11" r="1.4" class="fill"/></svg>
-              <div><h3>Learn from the results</h3><p>Read the plots and check that the study answered the question.</p></div>
+              <div><h3>Learn from the results</h3><p>Inspect curves and range boundaries before picking a winner.</p></div>
             </li>
             <li class="loop-cycle-step" data-step="4">
               <svg class="loop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l4.5 4.5 10.5-10.5"/></svg>
-              <div><h3>Decide whether to launch</h3><p>Adopt the change if the evidence is strong, then pick the next goal.</p></div>
+              <div><h3>Decide whether to launch</h3><p>Adopt the change if the gain holds up, then pick the next goal.</p></div>
             </li>
           </ol>
           <div class="loop-cycle-return" aria-hidden="true"><span>next round</span></div>
@@ -108,287 +111,275 @@
           </div>
         </div>
         <p class="fig-caption">
-          The four steps of a round, in the Playbook's order. Most rounds in a project are exploration, aimed at understanding the problem. Only a final stage of exploitation tunes for the best validation score, once you know which hyperparameters matter and over what ranges.
+          The four steps of a tuning round. Most rounds in a project are exploration, aimed at learning which hyperparameters matter and over what ranges, before a final exploitation pass pushes for the lowest validation score.
         </p>
       </figure>
 
       <section class="prose" id="exploration-prose">
         <p id="exploration">
-          That last example shows how rounds are distributed over a project. According to the Playbook, most time goes to gaining insight, which it calls <dfn data-concept="exploration-exploitation">exploration</dfn>, while comparatively little goes to greedily lowering validation error, or exploitation (<a href="https://github.com/google-research/tuning_playbook#exploration-vs-exploitation" target="_blank" rel="noopener">exploration vs exploitation ↗</a>). A round where a new regularizer fails to help still pays off if the plots show why. That insight tells you which settings move validation error, which interact and must be re-tuned together, and which can stay fixed. Only once the search space is mapped should the final stage switch to exploitation, which the Playbook suggests running with <span data-concept="adaptive-search">Bayesian optimization</span> (<a href="06-adopting-a-change.html#after">Part 6</a>).
-        </p>
-        <p>
-          Every step of the loop compares training runs, so first you must decide which single number represents a run.
+          That balance between <dfn data-concept="exploration-exploitation">exploration</dfn> and exploitation runs through the whole series (<a href="https://github.com/google-research/tuning_playbook#exploration-vs-exploitation" target="_blank" rel="noopener">exploration vs exploitation ↗</a>). Even a negative round where a regularizer fails to help pays off if your plots show why, because you learn which settings move the score and which can stay fixed. During exploration you sample broadly with quasi-random search (<a href="04-searching-the-space.html">Part 4</a>), and once the space is mapped, a final exploitation round pushes for the best score using <span data-concept="adaptive-search">Bayesian optimization</span> (<a href="06-adopting-a-change.html#after">Part 6</a>).
         </p>
       </section>
 
       <section class="prose" id="trial-result">
-        <h2 id="checkpoint">Scoring one training run</h2>
+        <h2 id="checkpoint">Logging runs and scoring them fairly</h2>
         <p>
-          Suppose you train for 20,000 steps with a hyperparameter configuration $\mathbf{h}$ bundling the learning rate, weight decay, and every other setting. To compare runs, you have to reduce each one to a single validation score, which the Playbook calls the <dfn data-concept="trial-result">trial's result</dfn>. The natural default is the validation error at the final step, yet the end of training is often not where a run did best.
+          Before comparing anything, you need clean logging. Every trial should record its full hyperparameter configuration, random seed, training and validation curves over steps, and saved checkpoints. Without consistent logging, it's easy to lose track of why a run looked good or accidentally compare runs evaluated on different schedules.<span class="sidenote">This sounds boring until you waste two days chasing a "breakthrough" that turned out to be an untracked data shuffle or a slightly different validation split. Good logging is basically cheap insurance for your future self.</span>
+        </p>
+        <p>
+          Once those curves are logged, you still have to reduce a multi-thousand-step run to one validation number, which the Playbook calls the <dfn data-concept="trial-result">trial's result</dfn>. Using the validation error at the final step is the obvious default, and it fails for two common reasons (<a href="#fig-checkpoint" class="figref" data-static-figref="1">Figure 2</a>):
         </p>
         <ul>
-          <li><strong>The run may have peaked earlier.</strong> A run with a high learning rate or little regularization can reach its best validation error partway through and then get worse as it starts to overfit the training set.</li>
-          <li><strong>Validation measurements fluctuate.</strong> Even after the validation curve levels off, consecutive evaluations still move up and down. A single reading at the last step can hit a high point purely by chance.</li>
+          <li><strong>The run peaked earlier.</strong> With a high learning rate or light regularization, validation error often bottoms out mid-run and climbs afterward as the model overfits.</li>
+          <li><strong>Evaluation scores bounce around.</strong> Even on a flat plateau, consecutive validation checks scatter up and down, so the last step can land on an unlucky spike.</li>
         </ul>
         <p>
-          Both problems share one remedy. The Playbook recommends running <dfn data-concept="periodic-evaluation">periodic evaluations</dfn> at regular intervals, keeping the few best checkpoints on disk in a small <dfn data-concept="buffer">buffer</dfn>, and choosing the best of them when training ends (<a href="https://github.com/google-research/tuning_playbook#saving-checkpoints-and-retrospectively-selecting-the-best-checkpoint" target="_blank" rel="noopener">saving checkpoints ↗</a>). In Playbook terminology this is <dfn data-concept="retrospective-selection">retrospective optimal checkpoint selection</dfn>, defining the trial's result as the minimum validation error across evaluation steps:
+          The Playbook avoids both failure modes by running <dfn data-concept="periodic-evaluation">periodic evaluations</dfn> on a fixed schedule and keeping the best few checkpoints in a small buffer. It then scores each run by the best checkpoint seen across training (<a href="https://github.com/google-research/tuning_playbook#saving-checkpoints-and-retrospectively-selecting-the-best-checkpoint" target="_blank" rel="noopener">saving checkpoints ↗</a>). In Playbook terminology this is <dfn data-concept="retrospective-selection">retrospective optimal checkpoint selection</dfn>:
         </p>
         <div class="math-block">
-          $$\hat{L}_{\text{trial}}(\mathbf{h}) \;=\; \min_{t \,\in\, \mathcal{T}_{\text{eval}}} L_{\text{val}}(\boldsymbol{\theta}_t).$$
+          $$\hat{L}_{\text{trial}}(\mathbf{h}) \;=\; \min_{t \,\in\, \mathcal{T}_{\text{eval}}} L_{\text{val}}(\boldsymbol{\theta}_t),$$
         </div>
         <p>
-          Here $\boldsymbol{\theta}_t$ are the model weights at step $t$, $L_{\text{val}}$ is the validation error, and $\mathcal{T}_{\text{eval}}$ is the set of evaluation steps (every 1,000 steps in <a href="#fig-checkpoint" class="figref" data-static-figref="1">Figure 2</a>). Because every trial runs to its full step budget and you pick the checkpoint afterwards, you never need an early-stopping rule guessing mid-run when to quit. That is why the Playbook considers prospective early stopping usually unnecessary.
+          where $\mathbf{h}$ is the trial's hyperparameter configuration, $\boldsymbol{\theta}_t$ are the weights at step $t$, $L_{\text{val}}$ is the validation error, and $\mathcal{T}_{\text{eval}}$ is the set of evaluation steps. Because you train every trial for its full budget and pick the best checkpoint afterwards, you don't need brittle early-stopping heuristics guessing mid-run when to quit.
         </p>
       </section>
 
-      <figure class="fig has-scrubber" id="fig-checkpoint" role="group" aria-labelledby="fig-checkpoint-title"
-              data-shows="periodic-evaluation,retrospective-selection,trial-result"
-              data-playbook-quote="Run training for a fixed number of steps and retrospectively choose the best checkpoint from the run. [...] The best checkpoint is often not the last checkpoint, particularly when the validation set performance does not continue to increase over time but rather fluctuates about a particular value."
-              data-playbook-src="1508-1528"
-              data-playbook-caption="The Playbook has no figure for this section. Its summary and its reason for the practice:">
+      <figure class="fig" id="fig-checkpoint" role="group" aria-labelledby="fig-checkpoint-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 2</span>
-          <span class="fig-title" id="fig-checkpoint-title">Scoring a run by its best saved checkpoint</span>
+          <span class="fig-title" id="fig-checkpoint-title">Best saved checkpoint vs. final checkpoint</span>
           <span class="chip toy">Interactive toy</span>
         </figcaption>
-
-        <div class="fig-tutorial" data-figure="fig-checkpoint">
-          <div class="fig-tut-step-data" data-label="Early training" data-t="4">
-            At step 4,000 the validation error is still falling fast. Every new checkpoint is the best so far, so the buffer in panel (b) holds the three most recent ones.
-          </div>
-          <div class="fig-tut-step-data" data-label="The plateau" data-t="8">
-            By step 8,000 the curve has leveled off near 0.2, and the evaluations now go up and down by chance. The checkpoint at step 8,000 is worse than all three in the buffer, so it is not kept.
-          </div>
-          <div class="fig-tut-step-data" data-label="A new best" data-t="11">
-            At step 11,000 a downward fluctuation gives 0.1899, the lowest so far. It takes the top slot of the buffer, and the worst of the three saved checkpoints is deleted.
-          </div>
-          <div class="fig-tut-step-data" data-label="End of the run" data-t="20">
-            The run ends at step 20,000 with a reading of 0.1989 (open circle). The trial is scored by its best checkpoint, step 11,000 (ringed), which is 0.0090 lower than the last reading.
-          </div>
-        </div>
-
-        <p class="fig-task">Press play, or drag the timeline, and watch which checkpoints the buffer keeps.</p>
+        <p class="fig-task">Switch between a noisy plateau and late overfitting, or draw a new run to see how the gap changes.</p>
         <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Across 20,000 simulated steps evaluated every 1,000 steps, validation noise causes the final step on a plateau to sit above earlier valleys, while late overfitting pulls the final step steadily upward past the mid-run minimum. Scoring by the best saved checkpoint protects the trial in both regimes.</p></noscript>
         <p class="fig-caption">
-          A synthetic run of <span data-num="fig-checkpoint:model:steps">20,000</span> steps, evaluated every <span data-num="fig-checkpoint:model:interval">1,000</span> steps. (a) Validation error at each evaluation. The noise-free curve reaches its plateau of <span data-num="fig-checkpoint:model:v-star">0.2</span> by about step <span data-num="fig-checkpoint:model:level-step">5,298</span>, and each evaluation adds noise with a standard deviation of <span data-num="fig-checkpoint:model:sigma">0.005</span>. The best checkpoint, at step <span data-num="fig-checkpoint:default:selected-step">11,000</span> (<span data-num="fig-checkpoint:default:selected-value">0.1899</span>), is ringed, and the last one, at <span data-num="fig-checkpoint:default:last-value">0.1989</span>, is drawn open. (b) The <span data-num="fig-checkpoint:model:buffer-size">3</span> best checkpoints saved so far, which by the end of the run are steps <span data-num="fig-checkpoint:default:buffer">11,000, 6,000 and 7,000</span>.
+          Simulated 20,000-step runs evaluated every 1,000 steps, loaded on the <strong>Noisy plateau</strong> regime (with the underlying noiseless trend dashed). Switching to <strong>Late overfitting</strong> pulls the final checkpoint (open circle) upward past the mid-run minimum. Click <strong>New run</strong> to draw fresh noise seeds and see how evaluation scatter separates the best saved checkpoint (ringed) from the last step.
         </p>
-        <details class="fig-model"><summary>How this toy works</summary>
-          <p>Each evaluation at step $t$ is $V(t) = V^\star + A\,e^{-t/\tau} + \sigma_{\text{eval}} z_t$, with plateau $V^\star =$ <span data-num="fig-checkpoint:model:v-star">0.2</span>, amplitude $A =$ <span data-num="fig-checkpoint:model:amplitude">1</span>, decay time $\tau =$ <span data-num="fig-checkpoint:model:tau">1,000</span> steps, and noise $\sigma_{\text{eval}} =$ <span data-num="fig-checkpoint:model:sigma">0.005</span>. The $z_t$ are independent standard normal draws fixed by the seed. The curve has no late overfitting (slope $\beta =$ <span data-num="fig-checkpoint:model:beta">0</span>), so the gap between last and best checkpoint comes solely from evaluation noise. "Draw again" changes the seed.</p>
-        </details>
       </figure>
 
       <section class="prose" id="checkpoint-notes">
-        <p>
-          In <a href="#fig-checkpoint" class="figref" data-static-figref="1">Figure 2</a> the run has stopped improving by around step 5,000, so the whole 0.0090 gap between the last checkpoint and the best one is evaluation noise. On a run that overfits, the gap would also include the damage done by the later training steps.
-        </p>
         <details class="math-aside">
-          <summary>Why the best checkpoint reads below the plateau</summary>
-          <p>The toy's plateau is exactly 0.2, yet the selected checkpoint reads 0.1899. Taking the minimum of 20 noisy evaluations picks out the largest downward fluctuation, so the minimum sits below the true plateau on average. Evaluating more often creates more chances for an unusually low reading. Over 300 seeds of the toy, the median gap between the last and selected checkpoint grows from <span data-num="fig-checkpoint:model:median-difference-interval-2500">0.007</span> when evaluated every 2,500 steps to <span data-num="fig-checkpoint:model:median-difference-interval-250">0.011</span> at every 250 steps.</p>
-          <p>Here I go a step further than the Playbook, which does not discuss this bias. In my view it leaves two practical rules: evaluate every compared trial on the same schedule so none gets extra draws, and report final metrics on a separate test set because the best validation checkpoint is biased low, a small winner's curse.</p>
+          <summary>Why the best checkpoint reads slightly optimistic</summary>
+          <p>Taking the minimum over 20 noisy evaluations picks the largest downward fluctuation, so the selected validation error sits slightly below the true plateau on average. Evaluating more frequently gives noise more chances to dip low. Keeping the evaluation schedule identical across every trial prevents any candidate from getting extra draws, and reporting final metrics on a held-out test set corrects for selection optimism.</p>
         </details>
-        <p>
-          Each trial now gives one number, but a round runs many trials, so next you need to read them together.
-        </p>
       </section>
 
       <section class="prose" id="studies">
-        <h2>Reading a set of runs</h2>
+        <h2>Reading a study before picking a winner</h2>
         <p>
-          Designing a study means choosing which hyperparameters vary across trials, the range each may take (together, the <dfn data-concept="search-space">search space</dfn>), and how many trials to run. A search algorithm then chooses each trial's settings within that space (<a href="https://github.com/google-research/tuning_playbook#creating-a-set-of-studies" target="_blank" rel="noopener">creating a set of studies ↗</a>). <a href="#fig-study" class="figref" data-static-figref="1">Figure 3</a> shows a study of 20 trials varying learning rate $\eta$ and weight decay $\lambda$ together. Each trial trains for 20,000 steps and reports its best checkpoint, and the run with the lowest result is the <dfn data-concept="best-trial">best trial</dfn>.
+          Designing a study means picking which hyperparameters vary, the range each one covers (the <dfn data-concept="search-space">search space</dfn>), and how many trials to run (<a href="https://github.com/google-research/tuning_playbook#creating-a-set-of-studies" target="_blank" rel="noopener">creating a set of studies ↗</a>). Each trial reports its best checkpoint, and the lowest score is the <dfn data-concept="best-trial">best trial</dfn>.
         </p>
         <p id="axis-plot">
-          A sorted table tells you which trial won, not whether the search space stood in the right place. For that question the Playbook recommends a <dfn data-concept="axis-plot">basic hyperparameter axis plot</dfn>, plotting each trial's validation score against one hyperparameter (<a href="https://github.com/google-research/tuning_playbook#identifying-bad-search-space-boundaries" target="_blank" rel="noopener">identifying bad search space boundaries ↗</a>). Look first at where the best trials sit: if they crowd one edge of the range, better values may lie outside, so widen the search in that direction and rerun.
+          Sorting trials in a leaderboard only names the top run. Before trusting it, make a <dfn data-concept="axis-plot">basic hyperparameter axis plot</dfn> showing every trial's score against each searched hyperparameter (<a href="https://github.com/google-research/tuning_playbook#identifying-bad-search-space-boundaries" target="_blank" rel="noopener">identifying bad search space boundaries ↗</a>). If the best trials sit cleanly inside a valley, you can trust the range. If they pile up against a boundary (<a href="#fig-axis-sketch" class="figref" data-static-figref="1">Figure 3</a>), better settings likely sit outside it, so widen the search and rerun (<a href="05-reading-the-results.html">Part 5</a> unpacks study diagnostics in detail).
         </p>
       </section>
 
-      <figure class="fig l-wide" id="fig-study" role="group" aria-labelledby="fig-study-title"
-              data-shows="search-space,trial,study,best-trial,axis-plot,trial-result,retrospective-selection"
-              data-playbook-img="assets/playbook/good_and_bad_search_spaces.png"
-              data-playbook-src="844-870"
-              data-playbook-caption="The Playbook's Figure 1: axis plots of a real study, error rate against peak learning rate. On the left the best trials sit at the edge of the search space. On the right the range was extended and the best trials sit inside it. Red crosses are trials that diverged.">
+      <figure class="schematic" id="fig-axis-sketch" role="group" aria-labelledby="fig-axis-sketch-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 3</span>
-          <span class="fig-title" id="fig-study-title">One study, three views</span>
-          <span class="chip toy">Interactive toy</span>
+          <span class="fig-title" id="fig-axis-sketch-title">Checking search-space boundaries on an axis plot</span>
+          <span class="chip">Schematic</span>
         </figcaption>
-
-        <div class="fig-tutorial" data-figure="fig-study">
-          <div class="fig-tut-step-data" data-label="Space and axis plot" data-params='{"axis":"lr","trial":-1}'>
-            Panel (a) is the search space, one dot per trial, colored by its best validation error. Panel (b) plots the same 20 trials against the learning rate. They trace a valley, and the best trial (ringed) sits about two thirds of the way across the range, away from both edges.
+        <div class="axis-sketch">
+          <div class="axis-sketch-panel">
+            <svg viewBox="0 0 320 176" role="img" aria-label="Healthy search range where the best trial sits inside an interior valley">
+              <rect class="ax-band" x="56" y="18" width="208" height="116" rx="4"/>
+              <text class="ax-band-name" x="160" y="150" text-anchor="middle">searched range</text>
+              <line class="ax-axis" x1="20" y1="18" x2="20" y2="134"/>
+              <line class="ax-axis" x1="20" y1="134" x2="300" y2="134"/>
+              <text class="ax-axis-lbl" x="20" y="11">validation error ↓</text>
+              <text class="ax-axis-lbl" x="296" y="168" text-anchor="end">hyperparameter →</text>
+              <path class="ax-curve" d="M24,36 C86,36 116,116 160,116 C204,116 234,36 296,36"/>
+              <circle class="ax-trial" cx="72" cy="54" r="4.5"/>
+              <circle class="ax-trial" cx="98" cy="74" r="4.5"/>
+              <circle class="ax-trial" cx="122" cy="96" r="4.5"/>
+              <circle class="ax-trial" cx="144" cy="112" r="4.5"/>
+              <circle class="ax-trial" cx="164" cy="115" r="4.5"/>
+              <circle class="ax-ring" cx="164" cy="115" r="9"/>
+              <circle class="ax-trial" cx="192" cy="103" r="4.5"/>
+              <circle class="ax-trial" cx="218" cy="80" r="4.5"/>
+              <circle class="ax-trial" cx="246" cy="56" r="4.5"/>
+            </svg>
+            <p><strong>Healthy range.</strong> The best trial (ringed) sits inside a clear valley well away from both boundaries.</p>
           </div>
-          <div class="fig-tut-step-data" data-label="Weight decay" data-params='{"axis":"wd","trial":-1}'>
-            Against weight decay the points spread up and down, because every trial also had its own learning rate. The lower edge of the cloud shows the best score reached at each weight decay.
-          </div>
-          <div class="fig-tut-step-data" data-label="A poor trial" data-params='{"axis":"lr","trial":4}'>
-            Trial 5 used a learning rate of 2.7 × 10⁻², near the top of the range. Panel (c) shows its training curve, which levels off near 0.48, about twice the best trial's error.
+          <div class="axis-sketch-panel">
+            <svg viewBox="0 0 320 176" role="img" aria-label="Clipped search range where the best trial hugs the right edge">
+              <rect class="ax-band" x="34" y="18" width="166" height="116" rx="4"/>
+              <text class="ax-band-name" x="117" y="150" text-anchor="middle">searched range</text>
+              <line class="ax-axis" x1="20" y1="18" x2="20" y2="134"/>
+              <line class="ax-axis" x1="20" y1="134" x2="300" y2="134"/>
+              <text class="ax-axis-lbl" x="20" y="11">validation error ↓</text>
+              <text class="ax-axis-lbl" x="296" y="168" text-anchor="end">hyperparameter →</text>
+              <path class="ax-curve" d="M24,34 C120,38 176,78 238,118 C264,124 282,110 298,88"/>
+              <circle class="ax-trial" cx="48" cy="36" r="4.5"/>
+              <circle class="ax-trial" cx="76" cy="40" r="4.5"/>
+              <circle class="ax-trial" cx="106" cy="47" r="4.5"/>
+              <circle class="ax-trial" cx="136" cy="59" r="4.5"/>
+              <circle class="ax-trial" cx="164" cy="74" r="4.5"/>
+              <circle class="ax-trial" cx="188" cy="88" r="4.5"/>
+              <circle class="ax-ring" cx="188" cy="88" r="9"/>
+              <line class="ax-arrow" x1="208" y1="88" x2="246" y2="88"/>
+              <polygon class="ax-arrow-head" points="244,83 254,88 244,93"/>
+              <text class="ax-hint" x="234" y="75" text-anchor="middle">expand</text>
+            </svg>
+            <p><strong>Clipped edge.</strong> Top trials crowd the upper boundary, warning that the optimum sits outside your range.</p>
           </div>
         </div>
-
-        <p class="fig-task">Point at or tap any trial to see its training curve in (c), and switch (b) between the two hyperparameters.</p>
-        <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
         <p class="fig-caption">
-          A synthetic study of <span data-num="fig-study:model:trials">20</span> quasi-random trials (trials placed by a quasi-random sequence, <a href="04-searching-the-space.html#coverage">Part 4</a>). (a) Learning rate against weight decay, colored by each trial's best validation error. (b) The axis plot, best validation error against one hyperparameter. (c) The training curve of the chosen trial, with its best checkpoint ringed and its last checkpoint open. The best trial, number <span data-num="fig-study:default:best-trial">10</span>, reaches <span data-num="fig-study:default:best-value">0.232</span> at step <span data-num="fig-study:default:best-step">11,000</span>, with learning rate <span data-num="fig-study:default:best-lr">3.1 &times; 10⁻³</span>, <span data-num="fig-study:default:best-position">66%</span> of the way across the learning-rate range.
+          Plotting each trial's best score against a single hyperparameter reveals immediately whether the range captured the minimum or stopped too early.
         </p>
-        <details class="fig-model"><summary>How this toy works</summary>
-          <p>Each trial's best validation error comes from a smooth bowl in $u = \log_{10}\eta$ whose center depends on the weight decay $v = \log_{10}\lambda$: $E(u, v) = \min\{E_{\max},\ E_0 + c\,(u - u^\star(v))^2 + \mathrm{pen}(v)\} + \sigma\varepsilon$, with floor $E_0 =$ <span data-num="fig-study:model:floor">0.23</span>, curvature $c =$ <span data-num="fig-study:model:curvature">0.06</span>, cap $E_{\max} =$ <span data-num="fig-study:model:cap">0.8</span>, and trial noise $\sigma =$ <span data-num="fig-study:model:sigma">0.001</span>. Here $u^\star(v) = -2.5 - 0.15\,(\mathrm{clip}(v,-7,-1)+4.5)$, and $\mathrm{pen}(v)$ equals $0.05\big(1 - e^{-(v-v^\star)^2/2}\big)$ for $v < v^\star$ and $0.02(v-v^\star)^2$ for $v \ge v^\star$, centered at $v^\star$ (<span data-num="fig-study:model:wd-star">3.2 &times; 10⁻⁵</span>). Each trial's training curve in (c) uses the curve family of <a href="#fig-checkpoint" class="figref" data-static-figref="1">Figure 2</a>, shifted so its best checkpoint matches that result.</p>
-        </details>
       </figure>
 
-      <section class="prose" id="studies-notes">
-        <p>
-          In <a href="#fig-study" class="figref" data-static-figref="1">Figure 3</a> the best trial sits comfortably inside the learning-rate range, which is what you hope to see. Switching panel (b) to weight decay gives a less tidy picture. Points spread vertically because each trial used a different learning rate, so a good weight decay still scores badly when its learning rate is far off. On a projection like this, watch the lower edge of the cloud, which traces the best score reached at each weight decay.
-        </p>
-        <p>
-          That vertical spread hints at the next problem: a hyperparameter you are not studying can still decide how good an option looks.
-        </p>
-      </section>
-
       <section class="prose" id="roles">
-        <h2 id="sec-roles">Making a comparison fair</h2>
+        <h2 id="sec-roles">Making comparisons fair</h2>
         <p>
-          Take a concrete round. Your current model has four hidden layers, and you want to test whether six reduce validation error. The quickest experiment keeps everything else fixed, including the learning rate tuned for four layers, swaps the depth to six, and runs once.
+          Say your baseline network has 4 hidden layers, and you want to test whether 6 layers perform better. The fastest test swaps depth from 4 to 6 while leaving everything else untouched, including the learning rate you already tuned for 4 layers.
         </p>
         <p>
-          The trouble is that the best learning rate generally depends on the architecture, so the value that suited four layers need not suit six. Running the six-layer model at the four-layer learning rate tests the deeper model at a setting tuned for the shallower one, and <a href="#fig-slice" class="figref" data-static-figref="1">Figure 4</a> shows how that can mislead you.
+          That shortcut breaks because optimal learning rates shift with architecture. Testing a 6-layer network at a 4-layer learning rate compares an un-tuned deeper model against a tuned shallower one, and <a href="#fig-slice" class="figref" data-static-figref="1">Figure 4</a> shows how easily that flips the answer.
         </p>
       </section>
 
-      <figure class="fig" id="fig-slice" role="group" aria-labelledby="fig-slice-title"
-              data-playbook-quote="The learning rate is a nuisance hyperparameter because we can only fairly compare models with different numbers of hidden layers if the learning rate is tuned separately for each number of layers (the optimal learning rate generally depends on the model architecture)."
-              data-playbook-src="566-572"
-              data-playbook-caption="The Playbook's own example of this comparison:">
+      <figure class="fig" id="fig-slice" role="group" aria-labelledby="fig-slice-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 4</span>
           <span class="fig-title" id="fig-slice-title">A fixed learning rate can reverse a comparison</span>
           <span class="chip toy">Interactive toy</span>
         </figcaption>
-        <div class="fig-tutorial" data-figure="fig-slice">
-          <div class="fig-tut-step-data" data-label="The quick test" data-params='{"lr":0.0031623,"fair":false}'>
-            The fixed learning rate sits where the four-layer model does best, 3.2 × 10⁻³. At that learning rate four layers score 0.250 and six layers 0.267, so the deeper model looks worse.
-          </div>
-          <div class="fig-tut-step-data" data-label="Another learning rate" data-params='{"lr":0.0005012,"fair":false}'>
-            Fix the learning rate at 5 × 10⁻⁴ instead and the ranking flips. Six layers score 0.235 and four layers 0.282. Which model wins depends on a value chosen before the experiment.
-          </div>
-          <div class="fig-tut-step-data" data-label="A fair comparison" data-params='{"lr":0.0031623,"fair":true}'>
-            Searching the learning rate separately for each model and comparing the lowest points answers the question. Six layers reach 0.235 and four layers 0.250.
-          </div>
-        </div>
-        <p class="fig-task">Drag the fixed learning rate along the axis and watch which model looks better.</p>
+        <p class="fig-task">Drag the fixed learning rate along the axis, then toggle "Each at its own best" to compare fairly.</p>
         <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): On these toy curves, 4 layers achieve 0.250 at 3.2 &times; 10⁻³ while 6 layers reach 0.235 at 5 &times; 10⁻⁴, crossing at 1.9 &times; 10⁻³. Holding the learning rate fixed above the crossover makes 4 layers look better even though 6 layers have the lower true optimum.</p></noscript>
         <p class="fig-caption">
-          Validation error against learning rate for two depths of the same toy network. The vertical line is a learning rate held fixed for both models, and the open markers are what each model scores there. With "each at its best" on, the filled markers show the lowest point of each curve. Below about 1.9 × 10⁻³ the fixed comparison favors six layers, and above it four layers.
+          Validation error against learning rate for two depths of a toy network, loaded at a fixed learning rate of 3.2 &times; 10⁻³ (where 4 layers lead 0.250 vs. 0.267). Holding one learning rate fixed favors 4 layers above roughly 1.9 &times; 10⁻³ and 6 layers below it, whereas toggling <strong>Each at its own best</strong> shows 6 layers reach the lower minimum (0.235 vs. 0.250).
         </p>
-        <details class="fig-model"><summary>How this toy works</summary>
-          <p>Each curve is a parabola in $x = \log_{10}\eta$, $L(x) = L^\star + c\,(x - x^\star)^2$, with $c = 0.05$ per squared decade. Four layers have $L^\star = 0.250$ at $x^\star = -2.5$, and six layers have $L^\star = 0.235$ at $x^\star = -3.3$. The numbers are arbitrary and noiseless; I chose them so the deeper model wins at its own best learning rate and prefers a smaller one. Real pairs can shift the other way or barely shift at all.</p>
-        </details>
       </figure>
 
       <section class="prose" id="roles-defs">
         <p>
-          The fix is to search the learning rate separately for each depth and compare the best result each depth reaches. The Playbook builds its entire approach to experimental design around this idea, assigning every hyperparameter in a round one of three roles (<a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">identifying scientific, nuisance and fixed hyperparameters ↗</a>):
+          To keep comparisons unambiguous, the Playbook assigns every hyperparameter in a round one of three roles (<a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">scientific, nuisance and fixed hyperparameters ↗</a>):
         </p>
         <ul class="role-list">
-          <li class="role-sci"><strong><dfn data-concept="scientific-hp">Scientific hyperparameters</dfn></strong> are the ones whose effect you want to measure; in this example, the number of hidden layers.</li>
-          <li class="role-nuis"><strong><dfn data-concept="nuisance-hp">Nuisance hyperparameters</dfn></strong> are tuned separately for each value of the scientific hyperparameters so the comparison stays fair; here, the learning rate. You do not care about their values for their own sake, borrowing the statistical term for a nuisance parameter.</li>
-          <li class="role-fixed"><strong><dfn data-concept="fixed-hp">Fixed hyperparameters</dfn></strong> keep one value across the whole round. Fixing a hyperparameter saves trials at the cost of a <dfn data-concept="caveat">caveat</dfn>, because the conclusion may not hold at other settings.</li>
+          <li class="role-sci"><strong><dfn data-concept="scientific-hp">Scientific hyperparameters</dfn></strong> are the settings whose effect the round is trying to measure (here, 4 vs. 6 layers).</li>
+          <li class="role-nuis"><strong><dfn data-concept="nuisance-hp">Nuisance hyperparameters</dfn></strong> are tuned separately for each candidate so the comparison is fair (here, learning rate).</li>
+          <li class="role-fixed"><strong><dfn data-concept="fixed-hp">Fixed hyperparameters</dfn></strong> stay constant across the round. Fixing a setting saves trials, at the cost of a caveat that your conclusion might shift if that fixed setting changes later.</li>
         </ul>
         <p>
-          With those roles defined, a round compares the best score each setting of the scientific hyperparameter reaches once the nuisance hyperparameters have been tuned:
+          In short, a fair round compares the best validation score each scientific option can reach after tuning away its nuisance hyperparameters:
         </p>
         <div class="math-block">
           $$L^\star(h_{\text{sci}}) \;=\; \min_{\mathbf{h}_{\text{nuis}}} \, L(h_{\text{sci}},\, \mathbf{h}_{\text{nuis}}).$$
         </div>
-        <p>
-          Here $h_{\text{sci}}$ is one value of the scientific hyperparameter (say, six layers), $\mathbf{h}_{\text{nuis}}$ collects the nuisance hyperparameters, $L$ is the validation error, and the minimum runs over the nuisance search space. Godbole et al. call this operation "optimizing away" the nuisance hyperparameters. In practice you take the minimum over the trials you ran, so $L^\star$ is an estimate whose accuracy depends on how you spend those trials.
-        </p>
         <details class="math-aside">
-          <summary>How much a fixed learning rate distorts the comparison</summary>
-          <p>Suppose each option's validation error is a parabola in $x = \log_{10}\eta$ centered on its own best learning rate $x^\star(h_{\text{sci}})$, as in <a href="#fig-slice" class="figref" data-static-figref="1">Figure 4</a>:</p>
-          $$L(h_{\text{sci}}, x) = L^\star(h_{\text{sci}}) + c\,\big(x - x^\star(h_{\text{sci}})\big)^2.$$
-          <p>At a fixed learning rate $x_0$, option A scores $L^\star(A) + c\,(x_0 - x^\star_A)^2$ and option B scores $L^\star(B) + c\,(x_0 - x^\star_B)^2$, so holding $x_0$ fixed charges each model a penalty quadratic in its distance from $x_0$. Fixing $x_0$ at A's optimum leaves A unpenalized while B pays $c\,(x^\star_A - x^\star_B)^2$. In the toy that penalty is $0.05 \times 0.8^2 = 0.032$, larger than the true $0.015$ advantage, reversing the ranking.</p>
-          <p>Mathematically, $L^\star(h_{\text{sci}}) = \min_{\mathbf{h}_{\text{nuis}}} L(h_{\text{sci}}, \mathbf{h}_{\text{nuis}})$ takes the lower envelope over the nuisance parameters at each setting of interest. The Playbook does not name this construction beyond "optimizing away" nuisance hyperparameters, and that minimization is what keeps comparisons fair.</p>
+          <summary>How much a fixed learning rate penalizes the wrong model</summary>
+          <p>In <a href="#fig-slice" class="figref" data-static-figref="1">Figure 4</a>, each curve is a parabola $L(h_{\text{sci}}, x) = L^\star(h_{\text{sci}}) + c\,(x - x^\star(h_{\text{sci}}))^2$ in $x = \log_{10}\eta$ (where $\eta$ is the learning rate) with $c = 0.05$, reaching $0.250$ at $x^\star = -2.5$ for 4 layers and $0.235$ at $x^\star = -3.3$ for 6 layers. Locking $x$ at the 4-layer optimum ($-2.5$) leaves 4 layers unpenalized while charging 6 layers $0.05 \times 0.8^2 = 0.032$, more than double its real $0.015$ advantage.</p>
         </details>
       </section>
 
       <section class="prose" id="rules">
-        <h3>Which role does a hyperparameter take?</h3>
+        <h3>Roles depend on the question, not the hyperparameter</h3>
         <p>
-          The Playbook stresses an important subtlety: roles belong to the round's goal, not to the hyperparameter itself. The activation function is scientific when comparing ReLU against tanh, nuisance when tuned separately for each depth, and fixed in an unrelated study on a ReLU network. Still, common hyperparameters fall predictably into each role:
-        </p>
-        <ul>
-          <li><strong>Optimizer hyperparameters</strong>, such as learning rate, momentum, and Adam's $\beta$ parameters, are usually nuisance hyperparameters because they interact strongly with other changes. They are rarely scientific, since today's best learning rate rarely survives the next pipeline edit. Fixing some is acceptable when resources are tight or evidence shows they do not interact with the question at hand.</li>
-          <li><strong>The choice of optimizer</strong> is usually scientific when comparing optimizers is the question, and fixed otherwise.</li>
-          <li><strong>Regularization</strong> splits in two. Choosing whether to apply a method like dropout is scientific or fixed, while its strength parameter is a nuisance hyperparameter that remains nuisance across later rounds once adopted.</li>
-          <li><strong>Architecture</strong> choices such as depth are usually scientific or fixed because, as the Playbook notes, they strongly change training speed and memory use.</li>
-        </ul>
-        <p>
-          <a href="#fig-roles" class="figref" data-static-figref="1">Figure 5</a> applies these rules to three goals, using the Playbook's own examples. Pick a goal and press a hyperparameter to read why it takes its role, or switch to "Test yourself" and try assigning the roles first.
+          A common mistake is treating "scientific" or "nuisance" as permanent labels on a hyperparameter. In reality, roles flip whenever your question changes. An activation function is scientific if you're testing ReLU vs. GELU, nuisance if you retune it for each architecture, and fixed in an unrelated study. Optimizer settings (learning rate, momentum, weight decay) are almost always nuisance, while optimizer choice and architecture changes are usually scientific or fixed. A regularizer splits into whether to include it (scientific) and its strength (nuisance). <a href="#fig-roles" class="figref" data-static-figref="1">Figure 5</a> shows the same six settings shifting across three questions.
         </p>
       </section>
 
-      <figure class="fig" id="fig-roles" role="group" aria-labelledby="fig-roles-title"
-              data-shows="scientific-hp,nuisance-hp,fixed-hp,caveat,role-assignment"
-              data-playbook-quote="Scientific hyperparameters are those whose effect on the model's performance we're trying to measure. Nuisance hyperparameters are those that need to be optimized over in order to fairly compare different values of the scientific hyperparameters. [...] Fixed hyperparameters will have their values fixed in the current round of experiments."
-              data-playbook-src="546-560"
-              data-playbook-caption="The Playbook's definitions of the three roles:">
+      <figure class="schematic" id="fig-roles" role="group" aria-labelledby="fig-roles-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 5</span>
-          <span class="fig-title" id="fig-roles-title">The same hyperparameters under three goals</span>
-          <span class="chip">Exercise</span>
+          <span class="fig-title" id="fig-roles-title">How hyperparameter roles shift across three questions</span>
+          <span class="chip">Schematic</span>
         </figcaption>
-        <p class="fig-task">Choose a goal, then press any hyperparameter to see its role and the reason for it.</p>
-        <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <div class="role-matrix-wrap">
+          <table class="role-matrix">
+            <thead>
+              <tr>
+                <th scope="col">Hyperparameter</th>
+                <th scope="col">Add dropout?<small>Question 1</small></th>
+                <th scope="col">4 vs. 6 layers?<small>Question 2</small></th>
+                <th scope="col">Adam vs. Nesterov?<small>Question 3</small></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Optimizer</th>
+                <td><span class="role-tag fixed">Fixed</span></td>
+                <td><span class="role-tag fixed">Fixed</span></td>
+                <td><span class="role-tag sci">Scientific</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Learning rate</th>
+                <td><span class="role-tag nuis">Nuisance</span></td>
+                <td><span class="role-tag nuis">Nuisance</span></td>
+                <td><span class="role-tag nuis">Nuisance</span><span class="role-note">Separate range per optimizer</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Weight decay</th>
+                <td><span class="role-tag nuis">Nuisance</span></td>
+                <td><span class="role-tag nuis">Nuisance</span></td>
+                <td><span class="role-tag nuis">Nuisance</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Dropout (on / off)</th>
+                <td><span class="role-tag sci">Scientific</span></td>
+                <td><span class="role-tag fixed">Fixed</span></td>
+                <td><span class="role-tag fixed">Fixed</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Dropout rate</th>
+                <td><span class="role-tag nuis">Nuisance</span><span class="role-note">Conditional on dropout on</span></td>
+                <td><span class="role-tag nuis">Nuisance</span><span class="role-note">Or fixed when off</span></td>
+                <td><span class="role-tag fixed">Fixed</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Hidden layers</th>
+                <td><span class="role-tag fixed">Fixed</span></td>
+                <td><span class="role-tag sci">Scientific</span></td>
+                <td><span class="role-tag fixed">Fixed</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p class="fig-caption">
-          Roles for three goals on one pipeline: whether to add dropout, whether more hidden layers help (with <span data-num="fig-roles:model:trials-per-value">12</span> trials per depth), and whether Adam or Nesterov momentum gives the lower error. Each reason quotes the Playbook. Where the Playbook allows more than one role, the second is shown as also acceptable, and a few choices that the Playbook leaves open are marked as this exercise's.
+          The same six settings under three rounds on one pipeline. Learning rate stays nuisance in every round because changing regularization, depth, or optimizer can shift its optimal range.
         </p>
       </figure>
 
       <section class="prose" id="conditional">
         <p>
-          The third goal in <a href="#fig-roles" class="figref" data-static-figref="1">Figure 5</a> raises one more complication, because each optimizer brings its own settings. Nesterov momentum adds a momentum coefficient, while Adam adds $\beta_1$, $\beta_2$ and $\epsilon$. Hyperparameters like these, which exist only for some values of the scientific hyperparameters, are what the Playbook calls <dfn data-concept="conditional-hp">conditional hyperparameters</dfn>. Both optimizers do have a learning rate, yet the authors warn against sharing one search box, because the good ranges often differ by orders of magnitude. Give each optimizer its own learning-rate study.
-        </p>
-        <p>
-          Every nuisance hyperparameter you tune consumes trials, and compute sets the total trial budget in a round.
+          Question 1 (dropout rate) and Question 3 (learning rate) in <a href="#fig-roles" class="figref" data-static-figref="1">Figure 5</a> also highlight <dfn data-concept="conditional-hp">conditional hyperparameters</dfn>: settings that appear only under certain scientific choices (such as Adam's momentum decay $\beta_1$, second-moment decay $\beta_2$, and numerical stability term $\epsilon$, vs. Nesterov's momentum), or settings whose meaningful range shifts completely across options. Even when two optimizers share the name "learning rate", <cite data-ref="choi2019">Choi et al. (2019) <span class="cit-num"><a href="#ref-choi2019">[1]</a></span></cite> and the Playbook show that sharing one search box distorts comparisons because Adam and Nesterov prefer ranges separated by orders of magnitude. Give each optimizer its own learning-rate study.
         </p>
       </section>
 
       <section class="prose" id="budget">
-        <h2>Spending a fixed budget of trials</h2>
+        <h2>Budgeting a finite number of trials</h2>
         <p>
-          How should a fixed number of trials be divided up? The authors frame this as a balance among <dfn data-concept="three-desiderata">three goals</dfn> that any <dfn data-concept="study-design">study design</dfn> has to meet within a limited budget (<a href="https://github.com/google-research/tuning_playbook#striking-a-balance-between-informative-and-affordable-experiments" target="_blank" rel="noopener">striking a balance ↗</a>):
+          In an ideal world you'd retune every interacting nuisance setting over a wide, dense grid for dozens of candidates. With real compute limits, you have to triage.<span class="sidenote">This is where real research diverges fastest from textbook ML. You almost never have infinite GPUs sitting idle, so deciding what to leave fixed (and remembering the caveat you just accepted) is half the craft.</span> The Playbook frames trial budgeting as a trade-off among three goals for any study design (<a href="https://github.com/google-research/tuning_playbook#striking-a-balance-between-informative-and-affordable-experiments" target="_blank" rel="noopener">striking a balance ↗</a>):
         </p>
         <ol>
-          <li>comparing enough different values of the scientific hyperparameters,</li>
-          <li>tuning the nuisance hyperparameters over a large enough search space,</li>
-          <li>sampling that search space densely enough.</li>
+          <li>testing enough values of the scientific hyperparameters,</li>
+          <li>searching nuisance hyperparameters over a wide enough range,</li>
+          <li>sampling that range densely enough to land near each candidate's optimum.</li>
         </ol>
         <p>
-          Doing better on any one goal costs either more trials or progress on another. Suppose you can afford $K_{\text{total}} = 48$ trials to compare $M = 3$ scientific values, running one study per value. Each study gets $K$ trials across a learning-rate window $W$ <dfn data-concept="decade">decades</dfn> wide (each decade is a factor of 10, so $10^{-4}$ to $10^{-1}$ spans three decades), giving a trial density
-        </p>
-        <div class="math-block">
-          $$K = \frac{K_{\text{total}}}{M}, \qquad \rho = \frac{K}{W}.$$
-        </div>
-        <p>
-          With 16 trials over 3 decades, each study samples roughly 5.3 trials per decade. Whether that suffices depends on how the search range lines up with each option's learning-rate valley. <a href="#fig-range-sketch" class="figref" data-static-figref="1">Figure 6</a> illustrates what happens when the window is too narrow or too wide.
+          Improving one goal comes directly out of the others. Take a budget of $K_{\text{total}} = 48$ trials comparing $M = 3$ scientific values across a learning-rate window of $W = 3$ decades (where one decade is a factor of 10, so $10^{-4}$ to $10^{-1}$ spans three decades). Each candidate gets $K = K_{\text{total}}/M = 16$ trials, giving a sampling density $\rho = K/W \approx 5.3$ trials per decade. To see how range width and sampling density trade off on a fixed trial budget, <a href="#fig-range-sketch" class="figref" data-static-figref="1">Figure 6</a> places five trials across three search windows.
         </p>
       </section>
 
       <figure class="schematic" id="fig-range-sketch" role="group" aria-labelledby="fig-range-sketch-title">
         <figcaption class="fig-head">
           <span class="fig-num" data-static-fignum="1">Figure 6</span>
-          <span class="fig-title" id="fig-range-sketch-title">Five trials, three search ranges</span>
+          <span class="fig-title" id="fig-range-sketch-title">Five trials across three search windows</span>
           <span class="chip">Schematic</span>
         </figcaption>
         <div class="range-sketch">
           <div class="range-sketch-panel">
-            <svg viewBox="0 0 300 170" role="img" aria-label="A narrow range that misses the best learning rate">
+            <svg viewBox="0 0 300 182" role="img" aria-label="A narrow or off-center range that misses the best learning rate">
 <rect class="rs-band" x="37.4" y="18" width="85.8" height="120" rx="3"/>
 <text class="rs-band-name" x="80.3" y="152" text-anchor="middle">searched range</text>
+<line class="rs-axis" x1="16" y1="18" x2="16" y2="138"/>
 <line class="rs-axis" x1="16" y1="138" x2="284" y2="138"/>
+<text class="rs-axis-lbl" x="16" y="11">error ↓</text>
+<text class="rs-axis-lbl" x="282" y="172" text-anchor="end">learning rate (log) →</text>
 <polyline class="rs-curve" points="16.0,30.0 17.7,30.0 19.4,30.0 21.0,30.0 22.7,30.0 24.4,30.0 26.0,30.0 27.7,30.0 29.4,30.0 31.1,30.0 32.8,30.0 34.4,30.0 36.1,30.0 37.8,30.0 39.5,30.0 41.1,30.0 42.8,30.0 44.5,30.0 46.2,30.0 47.8,30.0 49.5,30.0 51.2,30.0 52.9,30.1 54.5,30.1 56.2,30.1 57.9,30.1 59.6,30.1 61.2,30.1 62.9,30.2 64.6,30.2 66.2,30.3 67.9,30.3 69.6,30.4 71.3,30.4 72.9,30.5 74.6,30.6 76.3,30.7 78.0,30.8 79.7,31.0 81.3,31.2 83.0,31.3 84.7,31.6 86.4,31.8 88.0,32.1 89.7,32.4 91.4,32.8 93.0,33.2 94.7,33.7 96.4,34.2 98.1,34.8 99.8,35.4 101.4,36.1 103.1,36.9 104.8,37.8 106.5,38.8 108.1,39.8 109.8,41.0 111.5,42.2 113.1,43.6 114.8,45.1 116.5,46.7 118.2,48.4 119.9,50.2 121.5,52.1 123.2,54.2 124.9,56.3 126.5,58.6 128.2,61.0 129.9,63.6 131.6,66.2 133.2,68.9 134.9,71.7 136.6,74.6 138.3,77.5 139.9,80.6 141.6,83.6 143.3,86.7 145.0,89.8 146.7,92.9 148.3,96.0 150.0,99.1 151.7,102.0 153.3,105.0 155.0,107.8 156.7,110.5 158.4,113.1 160.0,115.5 161.7,117.7 163.4,119.8 165.1,121.6 166.8,123.3 168.4,124.7 170.1,125.9 171.8,126.8 173.5,127.5 175.1,127.9 176.8,128.0 178.5,127.9 180.2,127.5 181.8,126.8 183.5,125.9 185.2,124.7 186.8,123.3 188.5,121.6 190.2,119.8 191.9,117.7 193.5,115.5 195.2,113.1 196.9,110.5 198.6,107.8 200.2,105.0 201.9,102.0 203.6,99.1 205.3,96.0 207.0,92.9 208.6,89.8 210.3,86.7 212.0,83.6 213.7,80.6 215.3,77.5 217.0,74.6 218.7,71.7 220.3,68.9 222.0,66.2 223.7,63.6 225.4,61.0 227.0,58.6 228.7,56.3 230.4,54.2 232.1,52.1 233.8,50.2 235.4,48.4 237.1,46.7 238.8,45.1 240.5,43.6 242.1,42.2 243.8,41.0 245.5,39.8 247.2,38.8 248.8,37.8 250.5,36.9 252.2,36.1 253.8,35.4 255.5,34.8 257.2,34.2 258.9,33.7 260.5,33.2 262.2,32.8 263.9,32.4 265.6,32.1 267.2,31.8 268.9,31.6 270.6,31.3 272.3,31.2 273.9,31.0 275.6,30.8 277.3,30.7 279.0,30.6 280.7,30.5 282.3,30.4 284.0,30.4"/>
 <path class="rs-opt" d="M176.8,131.0 l6,6 l-6,6 l-6,-6 z"/>
 <circle class="rs-trial" cx="46.0" cy="30.0" r="5"/>
@@ -399,14 +390,18 @@
 <circle class="rs-ring" cx="114.6" cy="44.9" r="10"/>
 <line class="rs-gap" x1="130.6" y1="44.9" x2="130.6" y2="128.0"/>
 <line class="rs-floor" x1="126.6" y1="128.0" x2="180.8" y2="128.0"/>
+<text class="rs-gap-lbl" x="125" y="96" text-anchor="end">gap</text>
 </svg>
-            <p><strong>Too narrow.</strong> The best learning rate (diamond) lies outside the range, so every trial falls on the side of the valley.</p>
+            <p><strong>Too narrow or off-center.</strong> The best learning rate (diamond) lies outside the range, so every trial lands on the slope.</p>
           </div>
           <div class="range-sketch-panel">
-            <svg viewBox="0 0 300 170" role="img" aria-label="A range that holds the best learning rate, sampled densely">
+            <svg viewBox="0 0 300 182" role="img" aria-label="A range that holds the best learning rate, sampled densely">
 <rect class="rs-band" x="128.6" y="18" width="96.5" height="120" rx="3"/>
 <text class="rs-band-name" x="176.8" y="152" text-anchor="middle">searched range</text>
+<line class="rs-axis" x1="16" y1="18" x2="16" y2="138"/>
 <line class="rs-axis" x1="16" y1="138" x2="284" y2="138"/>
+<text class="rs-axis-lbl" x="16" y="11">error ↓</text>
+<text class="rs-axis-lbl" x="282" y="172" text-anchor="end">learning rate (log) →</text>
 <polyline class="rs-curve" points="16.0,30.0 17.7,30.0 19.4,30.0 21.0,30.0 22.7,30.0 24.4,30.0 26.0,30.0 27.7,30.0 29.4,30.0 31.1,30.0 32.8,30.0 34.4,30.0 36.1,30.0 37.8,30.0 39.5,30.0 41.1,30.0 42.8,30.0 44.5,30.0 46.2,30.0 47.8,30.0 49.5,30.0 51.2,30.0 52.9,30.1 54.5,30.1 56.2,30.1 57.9,30.1 59.6,30.1 61.2,30.1 62.9,30.2 64.6,30.2 66.2,30.3 67.9,30.3 69.6,30.4 71.3,30.4 72.9,30.5 74.6,30.6 76.3,30.7 78.0,30.8 79.7,31.0 81.3,31.2 83.0,31.3 84.7,31.6 86.4,31.8 88.0,32.1 89.7,32.4 91.4,32.8 93.0,33.2 94.7,33.7 96.4,34.2 98.1,34.8 99.8,35.4 101.4,36.1 103.1,36.9 104.8,37.8 106.5,38.8 108.1,39.8 109.8,41.0 111.5,42.2 113.1,43.6 114.8,45.1 116.5,46.7 118.2,48.4 119.9,50.2 121.5,52.1 123.2,54.2 124.9,56.3 126.5,58.6 128.2,61.0 129.9,63.6 131.6,66.2 133.2,68.9 134.9,71.7 136.6,74.6 138.3,77.5 139.9,80.6 141.6,83.6 143.3,86.7 145.0,89.8 146.7,92.9 148.3,96.0 150.0,99.1 151.7,102.0 153.3,105.0 155.0,107.8 156.7,110.5 158.4,113.1 160.0,115.5 161.7,117.7 163.4,119.8 165.1,121.6 166.8,123.3 168.4,124.7 170.1,125.9 171.8,126.8 173.5,127.5 175.1,127.9 176.8,128.0 178.5,127.9 180.2,127.5 181.8,126.8 183.5,125.9 185.2,124.7 186.8,123.3 188.5,121.6 190.2,119.8 191.9,117.7 193.5,115.5 195.2,113.1 196.9,110.5 198.6,107.8 200.2,105.0 201.9,102.0 203.6,99.1 205.3,96.0 207.0,92.9 208.6,89.8 210.3,86.7 212.0,83.6 213.7,80.6 215.3,77.5 217.0,74.6 218.7,71.7 220.3,68.9 222.0,66.2 223.7,63.6 225.4,61.0 227.0,58.6 228.7,56.3 230.4,54.2 232.1,52.1 233.8,50.2 235.4,48.4 237.1,46.7 238.8,45.1 240.5,43.6 242.1,42.2 243.8,41.0 245.5,39.8 247.2,38.8 248.8,37.8 250.5,36.9 252.2,36.1 253.8,35.4 255.5,34.8 257.2,34.2 258.9,33.7 260.5,33.2 262.2,32.8 263.9,32.4 265.6,32.1 267.2,31.8 268.9,31.6 270.6,31.3 272.3,31.2 273.9,31.0 275.6,30.8 277.3,30.7 279.0,30.6 280.7,30.5 282.3,30.4 284.0,30.4"/>
 <path class="rs-opt" d="M176.8,131.0 l6,6 l-6,6 l-6,-6 z"/>
 <circle class="rs-trial" cx="138.2" cy="77.4" r="5"/>
@@ -416,13 +411,16 @@
 <circle class="rs-trial" cx="215.4" cy="77.4" r="5"/>
 <circle class="rs-ring" cx="176.8" cy="128.0" r="10"/>
 </svg>
-            <p><strong>Wide and dense enough.</strong> The range holds the best learning rate, and a trial falls close to it.</p>
+            <p><strong>Wide and dense enough.</strong> The window covers the optimum, and a trial lands right near the valley floor.</p>
           </div>
           <div class="range-sketch-panel">
-            <svg viewBox="0 0 300 170" role="img" aria-label="A wide range where the nearest trial misses the floor">
+            <svg viewBox="0 0 300 182" role="img" aria-label="A wide range where the nearest trial misses the floor">
 <rect class="rs-band" x="16.0" y="18" width="268.0" height="120" rx="3"/>
 <text class="rs-band-name" x="150.0" y="152" text-anchor="middle">searched range</text>
+<line class="rs-axis" x1="16" y1="18" x2="16" y2="138"/>
 <line class="rs-axis" x1="16" y1="138" x2="284" y2="138"/>
+<text class="rs-axis-lbl" x="16" y="11">error ↓</text>
+<text class="rs-axis-lbl" x="282" y="172" text-anchor="end">learning rate (log) →</text>
 <polyline class="rs-curve" points="16.0,30.0 17.7,30.0 19.4,30.0 21.0,30.0 22.7,30.0 24.4,30.0 26.0,30.0 27.7,30.0 29.4,30.0 31.1,30.0 32.8,30.0 34.4,30.0 36.1,30.0 37.8,30.0 39.5,30.0 41.1,30.0 42.8,30.0 44.5,30.0 46.2,30.0 47.8,30.0 49.5,30.0 51.2,30.0 52.9,30.1 54.5,30.1 56.2,30.1 57.9,30.1 59.6,30.1 61.2,30.1 62.9,30.2 64.6,30.2 66.2,30.3 67.9,30.3 69.6,30.4 71.3,30.4 72.9,30.5 74.6,30.6 76.3,30.7 78.0,30.8 79.7,31.0 81.3,31.2 83.0,31.3 84.7,31.6 86.4,31.8 88.0,32.1 89.7,32.4 91.4,32.8 93.0,33.2 94.7,33.7 96.4,34.2 98.1,34.8 99.8,35.4 101.4,36.1 103.1,36.9 104.8,37.8 106.5,38.8 108.1,39.8 109.8,41.0 111.5,42.2 113.1,43.6 114.8,45.1 116.5,46.7 118.2,48.4 119.9,50.2 121.5,52.1 123.2,54.2 124.9,56.3 126.5,58.6 128.2,61.0 129.9,63.6 131.6,66.2 133.2,68.9 134.9,71.7 136.6,74.6 138.3,77.5 139.9,80.6 141.6,83.6 143.3,86.7 145.0,89.8 146.7,92.9 148.3,96.0 150.0,99.1 151.7,102.0 153.3,105.0 155.0,107.8 156.7,110.5 158.4,113.1 160.0,115.5 161.7,117.7 163.4,119.8 165.1,121.6 166.8,123.3 168.4,124.7 170.1,125.9 171.8,126.8 173.5,127.5 175.1,127.9 176.8,128.0 178.5,127.9 180.2,127.5 181.8,126.8 183.5,125.9 185.2,124.7 186.8,123.3 188.5,121.6 190.2,119.8 191.9,117.7 193.5,115.5 195.2,113.1 196.9,110.5 198.6,107.8 200.2,105.0 201.9,102.0 203.6,99.1 205.3,96.0 207.0,92.9 208.6,89.8 210.3,86.7 212.0,83.6 213.7,80.6 215.3,77.5 217.0,74.6 218.7,71.7 220.3,68.9 222.0,66.2 223.7,63.6 225.4,61.0 227.0,58.6 228.7,56.3 230.4,54.2 232.1,52.1 233.8,50.2 235.4,48.4 237.1,46.7 238.8,45.1 240.5,43.6 242.1,42.2 243.8,41.0 245.5,39.8 247.2,38.8 248.8,37.8 250.5,36.9 252.2,36.1 253.8,35.4 255.5,34.8 257.2,34.2 258.9,33.7 260.5,33.2 262.2,32.8 263.9,32.4 265.6,32.1 267.2,31.8 268.9,31.6 270.6,31.3 272.3,31.2 273.9,31.0 275.6,30.8 277.3,30.7 279.0,30.6 280.7,30.5 282.3,30.4 284.0,30.4"/>
 <path class="rs-opt" d="M176.8,131.0 l6,6 l-6,6 l-6,-6 z"/>
 <circle class="rs-trial" cx="42.8" cy="30.0" r="5"/>
@@ -433,149 +431,107 @@
 <circle class="rs-ring" cx="150.0" cy="99.1" r="10"/>
 <line class="rs-gap" x1="166.0" y1="99.1" x2="166.0" y2="128.0"/>
 <line class="rs-floor" x1="162.0" y1="128.0" x2="180.8" y2="128.0"/>
+<text class="rs-gap-lbl" x="170" y="112">gap</text>
 </svg>
-            <p><strong>Too wide for five trials.</strong> The range holds the best learning rate, but the nearest trial still misses the floor.</p>
+            <p><strong>Too wide for five trials.</strong> The window covers the optimum, yet the closest sample still sits far up the valley wall.</p>
           </div>
         </div>
         <p class="fig-caption">
-          One option's validation error against learning rate (log scale), with the searched range shaded and the same number of trials in each panel. The ringed trial is the study's best, and the vertical bar marks how far it sits above the true floor.
+          Five trials over three different search windows on the same valley (red bars show the error gap between the best sampled trial and the valley floor). Since you never know where a candidate's optimum lies beforehand, start generous, check axis plots for clipped edges (<a href="#fig-axis-sketch" class="figref" data-static-figref="1">Figure 3</a>), and avoid wasting trials on useless extremes.
         </p>
-      </figure>
-
-      <section class="prose" id="budget-failures">
-        <p>
-          The two failure modes pull in opposite directions. A narrow range misses the valley floor completely, which happens easily because changing the scientific hyperparameter often shifts the best learning rate outside a window centered on the baseline. A wide range avoids that miss but spreads the trials thinly, so the closest point still sits high above the floor. Either way a strong option looks worse than it is, and the wrong candidate can win.
-        </p>
-        <details class="math-aside">
-          <summary>How far above the floor a sparse study's best trial sits</summary>
-          <p>If $K$ trials are spread roughly evenly over $W$ decades, neighboring trials are about $W/K$ apart, so the trial nearest the best learning rate can be up to half of that away. Near its floor the curve is a parabola with curvature $c$, which means the best trial can sit as much as</p>
-          $$\Delta L_{\max} \approx c\left(\frac{W}{2K}\right)^{2}$$
-          <p>above the floor. In the toy of <a href="#fig-spread" class="figref" data-static-figref="1">Figure 7</a>, $c = 2.4$ per squared decade and $K = 16$. At $W = 1.375$ decades the bound is 0.004, while at $W = 5$ decades it is 0.059, ten times the 0.006 margin between the best option and the runner-up. Because the excess shrinks with the square of the density, doubling the trials per decade cuts it by a factor of four.</p>
-        </details>
-        <p>
-          To see how often those failures flip the answer, <a href="#fig-spread" class="figref" data-static-figref="1">Figure 7</a> repeats a full design many times. The toy tests three options for a scientific hyperparameter, each with its own learning-rate valley, where option 2 is best by six times the trial noise. For each range width, the figure reruns the design <span data-num="fig-spread:model:repeats">200</span> times and tracks how often option 2 wins.
-        </p>
-      </section>
-
-      <figure class="fig" id="fig-spread" role="group" aria-labelledby="fig-spread-title"
-              data-shows="study-design,three-desiderata,decade,search-space"
-              data-playbook-quote="When designing a study or sequence of studies, we need to allocate a limited budget in order to adequately achieve the following three desiderata: 1. Comparing enough different values of the scientific hyperparameters. 2. Tuning the nuisance hyperparameters over a large enough search space. 3. Sampling the search space of nuisance hyperparameters densely enough."
-              data-playbook-src="753-798"
-              data-playbook-caption="The Playbook has no figure for this trade-off. Its statement of it:">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 7</span>
-          <span class="fig-title" id="fig-spread-title">How the search range decides which option wins</span>
-          <span class="chip toy">Interactive toy</span>
-        </figcaption>
-
-        <div class="fig-tutorial" data-figure="fig-spread">
-          <div class="fig-tut-step-data" data-label="Too narrow" data-params='{"width":0.75,"values":3,"trials":"48"}'>
-            At 0.75 decades, option 2's best learning rate (its diamond) lies outside the range. Its trials sit on the side of its valley, and the design never picks it.
-          </div>
-          <div class="fig-tut-step-data" data-label="About right" data-params='{"width":1.375,"values":3,"trials":"48"}'>
-            At 1.375 decades the range holds every option's best learning rate, and 16 trials cover it densely. The design picks option 2 in 98% of repeats.
-          </div>
-          <div class="fig-tut-step-data" data-label="Too wide" data-params='{"width":5,"values":3,"trials":"48"}'>
-            At 5 decades the same 16 trials are spread over a much wider range. The trial nearest each optimum is farther away, and the design picks option 2 in 52% of repeats.
-          </div>
-          <div class="fig-tut-step-data" data-label="A fourth option" data-params='{"width":1.375,"values":4,"trials":"48"}'>
-            Adding a fourth option splits the 48 trials into 12 per study. The whole curve in (a) drops, and the dashed line shows where it was.
-          </div>
-        </div>
-
-        <p class="fig-task">Drag the range width in (a), or change the number of options and trials, and watch how often the design picks the truly best option.</p>
-        <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
-        <p class="fig-caption">
-          (a) The share of <span data-num="fig-spread:model:repeats">200</span> repeated designs that pick the truly best option, against the width of the learning-rate range. With 3 options and 48 trials it is zero below <span data-num="fig-spread:model:optimum-enters">1.2</span> decades, peaks at <span data-num="fig-spread:default:p-best">98%</span> at <span data-num="fig-spread:default:best-width">1.375</span> decades, sits at 62% at the loaded default of 3 decades, and falls to <span data-num="fig-spread:default:p-at-5">52%</span> at 5 decades. (b) One of those designs at the chosen width. Each row is one option's study, with its trials (dots) along the learning-rate axis, its true best learning rate (diamond), its best trial (ringed) and that trial's score. The option the design picks is marked.
-        </p>
-        <details class="fig-model"><summary>How this toy works</summary>
-          <p>Option $j$ (scientific value $s$) has validation error $L_{\text{val}}(s, x) = E_j(x) = E_{\min,j} + c\,(x - x^\star_j)^2 + \sigma\varepsilon$ in $x = \log_{10}\eta$. The toy sets curvature $c =$ <span data-num="fig-spread:model:curvature">2.4</span> and trial noise $\sigma =$ <span data-num="fig-spread:model:trial-noise">0.001</span>. Option 2 is best by <span data-num="fig-spread:model:gap">0.006</span>, six times the noise. The range is centered on $10^{-3}$, and option 2's best learning rate sits <span data-num="fig-spread:model:best-offset">0.6</span> decades from center, entering the window from <span data-num="fig-spread:model:optimum-enters">1.2</span> decades upward while the other optima sit closer to center. Each study places trials with a quasi-random sequence, and a design picks the option with the lowest best trial.</p>
-        </details>
       </figure>
 
       <section class="prose" id="budget-notes">
+        <details class="math-aside">
+          <summary>How fast sparse sampling degrades near the minimum</summary>
+          <p>When $K$ trials cover $W$ decades roughly uniformly, neighboring points sit $W/K$ apart, so the nearest trial can sit up to $W/(2K)$ from the optimum. On a parabola with curvature $c$ in $\log_{10}$-parameter units, the worst-case gap above the floor scales quadratically:</p>
+          $$\Delta L_{\max} \approx c\left(\frac{W}{2K}\right)^{2}.$$
+          <p>Doubling the sampling density cuts that worst-case miss by a factor of four.</p>
+        </details>
         <p>
-          With 48 trials and three options, the design never picks the right option below 1.2 decades, because option 2's best learning rate lies outside the range. It picks correctly <span data-num="fig-spread:default:p-best">98%</span> of the time at <span data-num="fig-spread:default:best-width">1.375</span> decades, but only <span data-num="fig-spread:default:p-at-5">52%</span> of the time at 5 decades, where the trials have thinned out. Adding a fourth option cuts each study to 12 trials and lowers the peak to <span data-num="fig-spread:fourth-value:p-best">81%</span>.
+          Trial budgets also decide how many nuisance hyperparameters you can afford to tune at once. For Adam, the Playbook gives a rough budget ladder (<a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">how to tune Adam ↗</a>):
         </p>
+        <ul>
+          <li><strong>Below 10 trials:</strong> tune only the base learning rate.</li>
+          <li><strong>10 to 25 trials:</strong> add $\beta_1$.</li>
+          <li><strong>25 or more trials:</strong> add $\epsilon$.</li>
+          <li><strong>Well past 25 trials:</strong> only touch $\beta_2$ once your budget is comfortably above that threshold.</li>
+        </ul>
         <p>
-          In a real round, of course, you never know where each option's optimum sits beforehand. The Playbook's practical recipe starts with a generous range and inspects the axis plots afterward, widening any range whose best trials crowd a boundary (<a href="05-reading-the-results.html">Part 5</a>).
-        </p>
-        <p>
-          The same budget arithmetic limits how many nuisance hyperparameters you can afford to tune. For Adam, the Playbook's FAQ offers a heuristic keyed to trial budget (<a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">how to tune Adam ↗</a>): tune learning rate alone below 10 trials, add $\beta_1$ from 10 to 25, add $\epsilon$ from 25 upward, and tune $\beta_2$ once you can afford well past 25. Because the authors stress that general trial thresholds are hard to guarantee, I treat that ladder as a starting point rather than a rule.
+          The authors stress that these thresholds are rough rules of thumb, and in practice they give a sensible triage order whenever compute is tight.
         </p>
       </section>
 
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
         <p>
-          Pulling these threads together, I find it helpful to answer six questions, in order, before launching a round. They condense the Playbook's section on <a href="https://github.com/google-research/tuning_playbook#designing-the-next-round-of-experiments" target="_blank" rel="noopener">designing the next round of experiments ↗</a>, with each example tracking the depth comparison from <a href="#roles">Making a comparison fair</a>.
+          Before launching a tuning round, run through five quick checks (<a href="https://github.com/google-research/tuning_playbook#designing-the-next-round-of-experiments" target="_blank" rel="noopener">designing the next round of experiments ↗</a>):
         </p>
+        <ul class="practice-list">
+          <li><strong>Frame one answerable question.</strong> Write down the single change or comparison this round is meant to settle, and keep unrelated edits out.</li>
+          <li><strong>Assign hyperparameter roles to match it.</strong> Mark what you are testing as <span class="role-tag sci">scientific</span>, interacting optimizer/regularizer settings as <span class="role-tag nuis">nuisance</span>, and everything else as <span class="role-tag fixed">fixed</span>.</li>
+          <li><strong>Log configs, curves, and best checkpoints consistently.</strong> Use the exact same evaluation interval across every trial and score each run by its best saved checkpoint.</li>
+          <li><strong>Triage your trial budget.</strong> Keep candidate counts modest, span a plausible nuisance range (on a log scale for learning rates), and only add secondary nuisance parameters if your budget supports them.</li>
+          <li><strong>Inspect curves and boundaries before declaring a winner.</strong> Plot validation score against each nuisance parameter and expand any range whose top trials sit on an edge.</li>
+        </ul>
 
-        <ol class="practice-steps" aria-label="Six questions for scoping a round">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span>
-            <div class="practice-step-body">
-              <h3>What is the one question?</h3>
-              <p>Write the goal as a single comparison that one plot could settle.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>Do six hidden layers give lower validation error than four?</div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 4 7-8"/></svg></span>
-            <div class="practice-step-body">
-              <h3>Which hyperparameter answers it?</h3>
-              <p>Mark it <span class="role-tag sci">scientific</span>, and keep its candidate list short.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>Number of hidden layers, with values 4 and 6.</div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></span>
-            <div class="practice-step-body">
-              <h3>What could shift when it changes?</h3>
-              <p>Mark interacting settings <span class="role-tag nuis">nuisance</span>, starting with learning rate and optimizer settings.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>Learning rate and weight decay, searched separately for each depth.</div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 12h6"/></svg></span>
-            <div class="practice-step-body">
-              <h3>What will stay fixed?</h3>
-              <p>Mark unvaried choices <span class="role-tag fixed">fixed</span>, and log the caveat each one adds.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>The optimizer, dropout, and ReLU stay fixed, so the conclusion holds for this baseline.</div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="13" width="4" height="7"/><rect x="10" y="9" width="4" height="11"/><rect x="16" y="4" width="4" height="16"/></svg></span>
-            <div class="practice-step-body">
-              <h3>How will you spend the trials?</h3>
-              <p>Split the budget across candidates, span a generous learning-rate range, and cap nuisance parameters to what your trial budget supports.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>48 trials total, 24 per depth, searching learning rate over 3 decades.</div>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span>
-            <div class="practice-step-body">
-              <h3>How will you score and check?</h3>
-              <p>Score each run by its best checkpoint on a fixed evaluation schedule, then check axis plots for crowded edges before reading the result.</p>
-              <div class="scope-ex"><span class="scope-ex-tag">Example</span>If the six-layer best learning rate sits against the bottom edge, extend the range downward and rerun.</div>
-            </div>
-          </li>
-        </ol>
-
+        <h3>Breaking down common tuning questions</h3>
         <p>
-          That leaves the last step of the loop: deciding whether to adopt the change. Making that decision reliably requires measuring run-to-run variability, the topic of <a href="06-adopting-a-change.html">Part 6</a>.
+          Here is how those role assignments look across four everyday experiments:
+        </p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Everyday question</th>
+                <th scope="col">Scientific</th>
+                <th scope="col">Retune (nuisance)</th>
+                <th scope="col">Fixed &amp; watch-out</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Switch from SGD+momentum to AdamW?</th>
+                <td data-label="Scientific">Optimizer choice (SGD+momentum vs. AdamW)</td>
+                <td data-label="Retune (nuisance)">Learning rate (separate range per optimizer), weight decay, momentum / $\beta_1$ if budget allows</td>
+                <td data-label="Fixed &amp; watch-out">Model and schedule shape. Never share one learning-rate range across optimizer families, and remember decoupled weight decay in AdamW scales differently from L2 decay in SGD.</td>
+              </tr>
+              <tr>
+                <th scope="row">Add a new data augmentation policy?</th>
+                <td data-label="Scientific">Augmentation policy (off vs. light vs. strong)</td>
+                <td data-label="Retune (nuisance)">Learning rate, weight decay / dropout strength</td>
+                <td data-label="Fixed &amp; watch-out">Optimizer and depth. Heavy augmentation slows early convergence, so verify the step budget still lets runs plateau.</td>
+              </tr>
+              <tr>
+                <th scope="row">Swap LayerNorm vs. RMSNorm (or activation)?</th>
+                <td data-label="Scientific">Normalization or activation variant</td>
+                <td data-label="Retune (nuisance)">Learning rate, warmup length</td>
+                <td data-label="Fixed &amp; watch-out">Depth, width, and batch size. Normalization swaps change gradient scale early in training, so check stability before keeping a tight learning-rate window.</td>
+              </tr>
+              <tr>
+                <th scope="row">Weight an auxiliary loss or label smoothing?</th>
+                <td data-label="Scientific">Loss weight or smoothing coefficient</td>
+                <td data-label="Retune (nuisance)">Learning rate, regularization strength</td>
+                <td data-label="Fixed &amp; watch-out">Optimizer and architecture. Check whether the auxiliary term shifts gradient norms enough to need a wider learning-rate grid.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Once a round finishes cleanly, the remaining call is whether a small gain is real signal or just run-to-run noise. Deciding whether it's worth adopting into your baseline is the topic of <a href="06-adopting-a-change.html">Part 6</a>.
         </p>
       </section>
 
       <section class="prose" id="where">
         <h2>Where this fits</h2>
-        <p>
-          The flowchart below maps the Playbook's whole workflow, with the part covered in this post highlighted. Press any box to see where in the series it is discussed.
-        </p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 1 on the tuning process flowchart</strong>
+            Trace how round design, role assignment, and checkpoint scoring connect to the rest of the experimental loop.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=1">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="plan" data-default-node="p_goal"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
@@ -596,24 +552,13 @@
   <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
   <script src="../../../assets/blog/js/core/format.js"></script>
   <script src="../../../assets/blog/js/core/prng.js"></script>
-  <script src="../js/lib/halton.js"></script>
-  <script src="../js/lib/toyS.js"></script>
-  <script src="../js/lib/curves.js"></script>
-  <script src="../js/lib/desiderata.js"></script>
-  <script src="../js/lib/roles.js"></script>
   <script src="../../../assets/blog/js/core/placer.js"></script>
   <script src="../js/data/config.js"></script>
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
-  <script src="../../../assets/blog/js/core/runtime.js"></script>
-  <script src="../js/figures/f1-1-checkpoint.js"></script>
-  <script src="../js/figures/f1-2-study.js"></script>
+  <script src="../js/figures/p01-checkpoint.js"></script>
   <script src="../js/figures/p01-slice.js"></script>
-  <script src="../js/figures/f4-1-roles.js"></script>
-  <script src="../js/figures/f4-2-spread.js"></script>
 </body>
 </html>

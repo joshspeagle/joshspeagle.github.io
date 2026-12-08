@@ -198,7 +198,7 @@ var CAL = {
     var B = fmt.int(mark), thr = pct(T.THRESHOLD);
     if (k <= 0) return 'The chosen batch size is ' + B + ', and no run has been measured yet.';
     /* From the first run the readout names the run, so that Back, Forward and the scrubber change
-       what the live twin speaks (accessibility finding L1). The clause costs five words, and each
+       what the live region speaks. The clause costs five words, and each
        form stays within the readout's 30. */
     var R = readerOf(accel, seed, k, mark), at = 'After run ' + fmt.int(k) + ' of ' + fmt.int(N) + ', ';
     if (!R.reached) {
@@ -407,31 +407,6 @@ var CAL = {
         }
       },
       readout: function (state, ctx) { return readoutText(state.accel, state.seed, state.k, markOf(ctx)); },
-      table: function (state, ctx) {
-        var runs = runsOf(state.accel, state.seed), g = gainsOf(runs), mark = markOf(ctx), rows = [];
-        for (var i = 0; i < state.k; i++) {
-          var r = runs[i], note = [];
-          if (r.B === mark) note.push('chosen');
-          if (r.failed) note.push('out of memory');
-          rows.push({
-            B: r.B, throughput: r.failed ? null : r.throughput, noiseFree: r.noiseFree,
-            timePerStep: r.failed ? null : r.B / r.throughput, gain: i > 0 ? g[i - 1] : null, note: note.join(', ')
-          });
-        }
-        var dash = function (f) { return function (v) { return v == null ? '–' : f(v); }; };
-        return {
-          columns: [
-            { key: 'B', label: 'Batch size', format: fmt.int },
-            { key: 'throughput', label: 'Throughput, examples per second', format: dash(fmt.int) },
-            { key: 'noiseFree', label: 'Noise-free throughput', format: dash(fmt.int) },
-            { key: 'timePerStep', label: 'Time per step, s', format: dash(function (v) { return TP.fmt.sig(v, 3); }) },
-            { key: 'gain', label: 'Gain over the run before', format: dash(function (v) { return TP.fmt.byName('pct1')(v); }) },
-            { key: 'note', label: 'Run' }
-          ],
-          rows: rows,
-          caption: 'The ' + state.k + ' runs measured so far, ' + (state.accel === 'input' ? 'input pipeline limited' : 'saturating accelerator') + ', at seed ' + state.seed + '.'
-        };
-      },
       quantities: function (state, ctx) { return quantitiesOf(state.accel, state.seed, state.k, markOf(ctx)); }
     });
     TP.run(fig, {

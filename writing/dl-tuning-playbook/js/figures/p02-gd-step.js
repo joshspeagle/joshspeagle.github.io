@@ -148,7 +148,7 @@
     return {
       letter: '(b)', describe: 'per-step factor of each coordinate against learning rate',
       xLog: 10, xDomain: LR_DOM, yDomain: [0, YMAX],
-      xLabel: 'learning rate η', yLabel: 'factor per step',
+      xLabel: 'learning rate η', yLabel: 'factor magnitude |1 − ημ|',
       xTicks: [0.001, 0.01, 0.1], yTicks: [0.5, 1, 1.5, 2],
       xFormat: function (v) { return String(v); }, yFormat: function (v) { return String(v); },
       margin: function (w, phone) { return phone ? { t: 8, r: 10, b: 42, l: 40 } : { t: 10, r: 14, b: 44, l: 50 }; },
@@ -182,7 +182,7 @@
     var s = cur;
     var b = bound();
     C().band(p, b, LR_DOM[1], { role: 'data', id: 'div' });
-    C().ref(p, { y: 1 }, { kind: 'level', series: 'one', key: 'one' });
+    C().ref(p, { y: 1 }, { kind: 'limit', series: 'one', key: 'one' });
     C().ref(p, { x: b }, { kind: 'limit', series: 'bound', key: 'bound' });
     var steepRows = SAMPLES.filter(function (eta) { return Math.abs(factor(eta, MU[0])) <= YMAX; });
     var steep = function (eta) { return Math.abs(factor(eta, MU[0])); };
@@ -231,20 +231,6 @@
     if (s.steps == null) return head + ', and the loss does not reach ' + TARGET + ' within 100,000 steps.';
     return head + ', and the loss falls below ' + TARGET + ' after ' + TP.fmt.int(s.steps) + ' steps.';
   }
-  function table(s) {
-    return {
-      columns: [
-        { key: 'name', label: 'Coordinate' },
-        { key: 'mu', label: 'Curvature μ' },
-        { key: 'r', label: 'Factor per step, 1 − ημ', format: signed }
-      ],
-      rows: [
-        { key: 'steep', name: 'θ₁ (across the valley)', mu: MU[0], r: s.r1 },
-        { key: 'floor', name: 'θ₂ (along the floor)', mu: MU[1], r: s.r2 }
-      ],
-      caption: 'Per-step factors at learning rate ' + fmt2(s.lr) + (s.steps != null ? '; steps to loss ' + TARGET + ': ' + s.steps : '; the run diverges')
-    };
-  }
   function quantities(s) {
     return { lr: s.lr, r1: s.r1, r2: s.r2, steps: s.steps, bound: bound() };
   }
@@ -270,7 +256,7 @@
         }
       },
       docked: ['reset'],
-      apply: apply, draw: draw, readout: readout, table: table, quantities: quantities
+      apply: apply, draw: draw, readout: readout, quantities: quantities
     });
     fillCaption();
   }

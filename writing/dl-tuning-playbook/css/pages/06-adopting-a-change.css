@@ -1,7 +1,5 @@
-/* 06-adopting-a-change.css: page styles for post 6 (schematics, the "In this post" box, the
-   practice steps). Class names carry the p06- prefix except the shared roadmap markup. */
-
-/* ---------- "In this post" ---------- */
+/* 06-adopting-a-change.css: page styles for Part 6 schematics and preset control visibility.
+   Class names carry the p06- prefix except shared editorial components. */
 
 /* ---------- shared schematic pieces ---------- */
 .p06-svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -74,12 +72,6 @@
   .p06-then { grid-template-columns: 1fr; }
 }
 
-.practice-step-src {
-  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px;
-  font-size: 0.75rem; font-weight: 600; color: var(--ink-2); background: var(--surface-2);
-  border: 1px solid var(--border-2);
-}
-
-/* Figure 3's scenarios run from the guided tour and the links in the text; their buttons would
-   crowd the controls, so they are not shown */
+/* Figure 3's scenarios run from the guided tour and inline preset links; hiding the
+   redundant preset pills keeps the control bar uncluttered. */
 #fig-gain-noise .fig-controls-more button.preset { display: none; }

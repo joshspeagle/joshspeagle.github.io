@@ -12,12 +12,11 @@
   <link rel="stylesheet" href="../../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
-  <link rel="stylesheet" href="../../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="../css/figures/fig-update-rules.css">
   <link rel="stylesheet" href="../css/pages/02-starting-a-project.css">
 </head>
 <body data-page="pages/02-starting-a-project.html" data-root="../">
-  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 2 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 2 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
 
   <main id="content" class="page">
     <header class="post-header">
@@ -26,103 +25,61 @@
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
-        <span><a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">Notes on the Playbook's section on starting a new project ↗</a></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">Playbook &middot; Starting a new project ↗</a></span>
       </div>
     </header>
 
-    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">what the Playbook is and how these notes work</a>.</p>
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_baseline&amp;post=2">Working baseline?</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_arch&amp;post=2">Proven model &amp; optimizer</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=2">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Don't invent a custom network or pile on every regularization trick on day one. Reproduce a working baseline, pick a standard optimizer (like SGD+momentum or AdamW) with secondary settings fixed, strip the config down to essentials, and hold a provisional step budget constant across trials.</p>
+    </aside>
 
     <p class="lede" data-src="113-117 131-134 151-154 390-397">
-      Before running a single tuning round, you need a model that trains reliably. Which architecture should you start from, which optimizer belongs in the loop, and what goes into the first config file? The Playbook's answer is to reuse what already works and keep the initial configuration spare. When I first read that advice it sounded like plain common sense, yet seeing why it holds reaches into the bitter lesson, pre-training evidence, and update-rule geometry. Below I trace that path from reproducing a working architecture, through how SGD, momentum, Adam, and modern optimizers behave on narrow valleys, to a minimal starting config and provisional step budget.
+      <a href="01-the-tuning-loop.html">Part 1</a> walked through improving a working model one round at a time. That leaves an obvious day-one catch: before your first tuning round exists, you're staring at a blank config file. Which architecture do you pull off the shelf, which optimizer belongs in the loop, and how minimal can that initial config get before it stops training?
     </p>
-
-    <aside class="in-brief" aria-labelledby="in-brief-heading">
-      <div class="in-brief-head" id="in-brief-heading">In brief</div>
-      <ul>
-        <li><strong>Reuse a proven architecture first:</strong> Reproduce a published baseline (or adapt open pre-trained weights) before designing custom layers (<a href="#architecture">Start from an architecture</a>).</li>
-        <li><strong>Default to an established optimizer:</strong> Start with standard SGD+momentum or AdamW, keeping extra hyperparameters fixed at first and sweeping learning rate anew per rule (<a href="#optimizer">Choosing an optimizer</a>).</li>
-        <li><strong>Strip the initial configuration:</strong> Drop extra regularizers and schedules on day one so each added feature gets tested cleanly later (<a href="#initial">A simple first configuration</a>).</li>
-        <li><strong>Fix a provisional step budget:</strong> Hold <code>max_train_steps</code> constant across trials inside a study and refine it only after measuring checkpoints (<a href="#step-budget">Provisional training steps</a>).</li>
-      </ul>
-    </aside>
 
     <article class="post-body">
 
       <section class="prose" id="assumptions">
         <h2>Decisions made once</h2>
         <p data-src="113-117">
-          The <a data-concept="incremental-strategy" href="01-the-tuning-loop.html#incremental">incremental tuning strategy</a> from <a href="01-the-tuning-loop.html">Part 1</a> improves a model one <a data-concept="round" href="01-the-tuning-loop.html#incremental">round</a> at a time, quietly assuming you already have a working baseline. Where does that first configuration come from? The Playbook's <a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">guide for starting a new project</a> addresses that starting point, built around <dfn data-concept="once-decisions">decisions made once</dfn>:
+          The <a href="01-the-tuning-loop.html#incremental">incremental tuning strategy</a> from Part 1 assumes you already have a working baseline. Where does that first configuration come from? The Playbook's <a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">guide for starting a new project</a> builds that setup around <dfn data-concept="once-decisions">decisions made once</dfn> at the start:
         </p>
         <blockquote class="playbook" data-src="115-117">
           <p>Many of the decisions we make over the course of tuning can be made once at the beginning of a project and only occasionally revisited when circumstances change.</p>
         </blockquote>
         <p data-src="119-129 131 151 187 390">
-          The guide takes core engineering groundwork as given. The problem is framed and the data are clean enough for modeling to pay off, a script launches training and evaluation reliably, and metrics match what deployment will measure. On top of that pipeline, the guide fixes four choices in sequence (<a href="#fig-day-one" class="figref" data-static-figref="1">Figure 1</a>): model architecture, optimizer, batch size, and the initial configuration.
+          Before tuning starts, three pieces of groundwork already need to be standing: a framed problem with verified data splits, a script that runs training and evaluation reliably, and metrics that match what deployment will score. On top of that pipeline, you lock in four initial choices in order. First you fix the model architecture family, then the optimizer rule, then the batch size for training speed (<a href="03-batch-size.html">Part 3</a>), and finally a minimal first configuration with a provisional step budget. Everything beyond those four baselines waits for its own tuning round.
         </p>
       </section>
-
-      <figure class="schematic" id="fig-day-one" role="group" aria-labelledby="fig-day-one-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 1</span>
-          <span class="fig-title" id="fig-day-one-title">What is settled before the first tuning round</span>
-          <span class="chip">Schematic</span>
-        </figcaption>
-        <div class="p02-dayone">
-          <div class="p02-prereq" aria-label="Assumed already in place">
-            <span class="p02-kicker">Already in place</span>
-            <ul>
-              <li><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6.5c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8V5.5"/><path d="M4.5 12v6.5c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8V12"/></svg>Problem framed, data cleaned</li>
-              <li><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3"/><path d="M13 15h3"/></svg>Training and evaluation pipeline</li>
-              <li><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" /></svg>Metrics that match deployment</li>
-            </ul>
-          </div>
-          <div class="p02-dayone-arrow" aria-hidden="true"></div>
-          <ol class="p02-decisions">
-            <li>
-              <div class="p02-dec-head"><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="4" rx="1"/><rect x="4" y="10" width="16" height="4" rx="1"/><rect x="4" y="16.5" width="16" height="4" rx="1"/></svg><strong>Architecture</strong></div>
-              <p><span class="p02-fixed">Fixed</span> the model family</p>
-              <p><span class="p02-open">Open</span> depth, width and other model hyperparameters</p>
-            </li>
-            <li>
-              <div class="p02-dec-head"><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 7-12 16-13"/><path d="M15 4.5l5 .5-1.5 4.6"/><circle cx="4.5" cy="18" r="1.6"/></svg><strong>Optimizer</strong></div>
-              <p><span class="p02-fixed">Fixed</span> the update rule</p>
-              <p><span class="p02-open">Open</span> learning rate and the rule's other hyperparameters</p>
-            </li>
-            <li>
-              <div class="p02-dec-head"><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="13" width="5" height="7" rx="0.8"/><rect x="9.5" y="9" width="5" height="11" rx="0.8"/><rect x="15.5" y="4" width="5" height="16" rx="0.8"/></svg><strong>Batch size</strong></div>
-              <p><span class="p02-fixed">Fixed</span> chosen for training speed (<a href="03-batch-size.html">Part 3</a>)</p>
-              <p><span class="p02-open">Open</span> revisited when the hardware changes</p>
-            </li>
-            <li>
-              <div class="p02-dec-head"><svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 3.5 2 3.5H5"/></svg><strong>Initial configuration</strong></div>
-              <p><span class="p02-fixed">Fixed</span> starting values and the number of training steps</p>
-              <p><span class="p02-open">Open</span> every change a later round tests</p>
-            </li>
-          </ol>
-          <div class="p02-dayone-arrow" aria-hidden="true"></div>
-          <div class="p02-rounds">
-            <svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
-            <span><strong>Tuning rounds</strong> start from this configuration (<a href="01-the-tuning-loop.html">Part 1</a>)</span>
-          </div>
-        </div>
-        <p class="fig-caption">
-          The Playbook's sequence for a new project. Each decision fixes one part of the setup and leaves the rest open for tuning rounds. The batch size gets its own post because the Playbook treats it as a choice about training speed rather than validation performance.
-        </p>
-      </figure>
 
       <section class="prose" id="architecture">
         <h2>Start from an architecture that already works</h2>
         <p data-src="131-149">
-          The Playbook's advice on <a href="https://github.com/google-research/tuning_playbook#choosing-the-model-architecture" target="_blank" rel="noopener">choosing the model architecture</a> fits in one sentence: "When starting a new project, try to reuse a model that already works." Get a proven architecture running first because custom layers can wait until later. Where possible, find a paper solving a closely related problem and reproduce its model as your baseline. I call this rule the advice to <dfn data-concept="reuse-architecture">reuse an established architecture</dfn>.
+          The Playbook's rule on <a href="https://github.com/google-research/tuning_playbook#choosing-the-model-architecture" target="_blank" rel="noopener">choosing the model architecture</a> fits in one sentence: "When starting a new project, try to reuse a model that already works." Find a paper or reference implementation solving a problem close to yours and <dfn data-concept="reuse-architecture">reuse an established architecture</dfn> before writing bespoke layers.
         </p>
         <p data-src="138-146">
-          It helps to be precise about what that fixes. An architecture comes with <dfn data-concept="model-hyperparameters">model hyperparameters</dfn> setting its size and details (layers, width, activation functions, and normalization). Choosing an architecture picks an entire family of models, one per setting (<a href="#fig-arch-family" class="figref" data-static-figref="1">Figure 2</a>). You fix the family on day one, while specific depths and widths belong to the initial config and later rounds.
+          Picking an architecture picks a whole family of models, not one fixed size. Every architecture carries <dfn data-concept="model-hyperparameters">model hyperparameters</dfn> such as depth, layer width, activation functions, and normalization (<a href="#fig-arch-family" class="figref" data-static-figref="1">Figure 1</a>). Day one only fixes the family. Specific depths and widths belong to your starter config and to later tuning rounds.
         </p>
       </section>
 
       <figure class="schematic" id="fig-arch-family" role="group" aria-labelledby="fig-arch-family-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 2</span>
+          <span class="fig-num" data-static-fignum="1">Figure 1</span>
           <span class="fig-title" id="fig-arch-family-title">An architecture is a family of models</span>
           <span class="chip">Schematic</span>
         </figcaption>
@@ -133,43 +90,40 @@
           </svg>
         </div>
         <p class="fig-caption">
-          Choosing an architecture fixes the family (the whole grid). Each cell is one setting of two model hyperparameters, depth and width, drawn as stacks of blocks, with illustrative numbers. The Playbook suggests starting from a small, fast member and comparing larger members in later rounds, where the model hyperparameters become the question under study.
+          Choosing an architecture fixes the family (the whole grid). Each cell is one setting of depth and width (shown with illustrative block counts), and the Playbook suggests starting with the small, fast member in the top left before scaling up in later rounds.
         </p>
       </figure>
 
       <section class="prose">
         <p>
-          Why reuse rather than design? For me, the most persuasive reason is diagnostic. When a brand-new model fails to train on new data, the culprit may be a bug in the data pipeline (normalization or label alignment), a mismatched optimizer setting, or a flaw in the architecture itself. Starting from an architecture known to train on a related task narrows the search immediately and hands you a reference score. When that reproduced model struggles on your data, the pipeline moves to the top of the suspect list.
+          For me, the strongest argument for reuse is diagnostic. When a brand-new network outputs <code>NaN</code>s or stalls near chance on a new dataset, the bug could sit in data normalization, label alignment, an optimizer mismatch, or the architecture itself.<span class="sidenote">If you change both the data loader and the model architecture in the same week, every bad run becomes a murder mystery. Starting from a network that is already known to train on similar inputs eliminates one huge branch of suspects on the spot.</span> Reproducing a known baseline narrows that search right away and gives you a sanity-check target score. If a standard architecture can't learn your problem, inspect the data pipeline first.
         </p>
         <p data-src="138-146">
-          Reuse carries a second, quieter advantage. A mature architecture brings an initialization, a normalization scheme, and optimizer settings battle-tested together, whereas a custom block built this week lacks that empirical track record. Bespoke layers belong later in a project, measured cleanly against a tuned baseline.
+          Mature architectures also come with matched initialization, normalization, and sensible optimizer defaults tested together across dozens of codebases. Custom blocks you invent this week lack that track record. Keep novel architectural ideas for later rounds where you can benchmark them head-to-head against a tuned baseline.
         </p>
       </section>
 
       <section class="prose" id="bitter-lesson">
         <h2>Reuse, adapt or build?</h2>
         <p>
-          The Playbook frames reuse as engineering risk management on one project, echoing a broader historical pattern. In <a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">"The Bitter Lesson"</a> <cite data-ref="sutton2019"><span class="cit-num"><a href="#ref-sutton2019">[21]</a></span></cite>, Rich Sutton notes that "general methods that leverage computation are ultimately the most effective, and by a large margin." Hand-encoding domain assumptions helps early, he argues, yet eventually plateaus. Vision transformers give a clean example <cite data-ref="dosovitskiy2021"><span class="cit-num"><a href="#ref-dosovitskiy2021">[6]</a></span></cite>: trained on mid-sized datasets like ImageNet without strong regularization, transformers trailed comparably sized ResNets by a few points because they lack convolutional biases like translation equivariance. Pre-trained on larger datasets, those same transformers matched top convolutional networks, leading Dosovitskiy et al. to write that "large scale training trumps inductive bias."
+          The Playbook treats reuse as practical risk management on one project, and history backs it up. In <a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html" target="_blank" rel="noopener">"The Bitter Lesson"</a> <cite data-ref="sutton2019"><span class="cit-num"><a href="#ref-sutton2019">[21]</a></span></cite>, Rich Sutton argues that general methods leveraging computation eventually outperform hand-encoded domain tricks by a wide margin. Those hand-built rules reflect a network's inductive bias (the structural assumptions baked into its layers, such as a convolution's built-in translation equivariance so shifted features reuse the same filters). Vision transformers make that trade-off concrete <cite data-ref="dosovitskiy2021"><span class="cit-num"><a href="#ref-dosovitskiy2021">[6]</a></span></cite>. Trained on mid-sized ImageNet without heavy regularization, transformers trailed comparably sized ResNets by a few points because they lacked convolutional assumptions. Once pre-trained on much larger datasets, those transformers matched top convolutional networks, leading Dosovitskiy et al. to conclude that "large scale training trumps inductive bias."<span class="sidenote">In scientific ML, exact symmetries and conservation laws are the clear exception where custom structure still pulls real weight. If you know energy is conserved or a point cloud is rotation-invariant, encoding that exact physics beats forcing a generic network to rediscover it from limited labels.</span>
         </p>
         <p>
-          Fine-tuning a pre-trained model pushes reuse from the architecture to the learned weights themselves. Bommasani et al. define foundation models as systems "trained on broad data at scale" and "adaptable to a wide range of downstream tasks," noting that "the defects of the foundation model are inherited by all the adapted models downstream" <cite data-ref="bommasani2021"><span class="cit-num"><a href="#ref-bommasani2021">[1]</a></span></cite>. Today open-weight backbones and parameter-efficient adapters make that option the default starting point across text, vision, and multimodal problems. Low-Rank Adaptation (LoRA) <cite data-ref="hu2022"><span class="cit-num"><a href="#ref-hu2022">[11]</a></span></cite>, for example, freezes pre-trained weights and injects small trainable low-rank matrices into each layer, dramatically reducing checkpoint storage and tuning cost when full fine-tuning is unnecessary. Still, how much pre-training helps depends on your data size and domain overlap, as the studies below illustrate.
+          Fine-tuning takes reuse a step past architecture into the learned weights themselves. Bommasani et al. describe foundation models as systems "trained on broad data at scale" and "adaptable to a wide range of downstream tasks," while warning that "the defects of the foundation model are inherited by all the adapted models downstream" <cite data-ref="bommasani2021"><span class="cit-num"><a href="#ref-bommasani2021">[1]</a></span></cite>. Today open-weight backbones and parameter-efficient adapters like Low-Rank Adaptation (LoRA) <cite data-ref="hu2022"><span class="cit-num"><a href="#ref-hu2022">[11]</a></span></cite>, which freezes pre-trained weights and trains small low-rank updates per layer, make adaptation the default baseline across text, vision, and multimodal work. Still, three empirical benchmarks show how strongly pre-training payoff depends on data scale and domain match:
         </p>
-        <details class="math-aside">
-          <summary>What the evidence says about pre-training</summary>
-          <ul>
-            <li><strong>With enough data, pre-training mainly speeds up convergence.</strong> On COCO object detection and instance segmentation, He, Girshick and Dollár <cite data-ref="he2019"><span class="cit-num"><a href="#ref-he2019">[10]</a></span></cite> showed that models trained from random initialization matched ImageNet pre-trained models when trained longer, even at 10% of the data.</li>
-            <li><strong>Better source models usually transfer better.</strong> Across 16 networks and 12 image classification tasks, Kornblith, Shlens and Le <cite data-ref="kornblith2019"><span class="cit-num"><a href="#ref-kornblith2019">[14]</a></span></cite> measured an $r = 0.96$ correlation between ImageNet accuracy and post-fine-tuning accuracy, though fine-grained tasks saw smaller gains.</li>
-            <li><strong>Far from the pre-training data, the gain can be small.</strong> On two large medical imaging benchmarks, Raghu et al. <cite data-ref="raghu2019"><span class="cit-num"><a href="#ref-raghu2019">[19]</a></span></cite> found little transfer benefit from ImageNet, with compact networks performing comparably to full ImageNet backbones.</li>
-          </ul>
-        </details>
+        <ul>
+          <li><strong>With enough data, pre-training mainly speeds up convergence.</strong> On COCO object detection and segmentation, He, Girshick and Dollár <cite data-ref="he2019"><span class="cit-num"><a href="#ref-he2019">[10]</a></span></cite> showed that models trained from random initialization matched ImageNet pre-trained models when trained longer down to 10% of COCO, though random init fell behind on tiny splits of 1k images.</li>
+          <li><strong>Stronger source models transfer better.</strong> Across 16 networks and 12 image classification tasks, Kornblith, Shlens and Le <cite data-ref="kornblith2019"><span class="cit-num"><a href="#ref-kornblith2019">[14]</a></span></cite> measured an $r = 0.96$ correlation between ImageNet accuracy and post-fine-tuning accuracy, with smaller gains on fine-grained datasets.</li>
+          <li><strong>Far from the pre-training domain, gains can disappear.</strong> On two large medical imaging benchmarks, Raghu et al. <cite data-ref="raghu2019"><span class="cit-num"><a href="#ref-raghu2019">[19]</a></span></cite> found little benefit from ImageNet weights, with compact custom networks performing comparably to full ImageNet backbones.</li>
+        </ul>
         <p>
-          Taken together, I read these findings as placing reuse and bespoke modeling at different stages of a project. Early on, the priority is learning what the data look like, what score is achievable, and which knobs move it; that goes fastest with an off-the-shelf setup or adapter. Once a tuned baseline exists, any bespoke component becomes a sharp scientific hypothesis tested against run-to-run noise (<a href="06-adopting-a-change.html">Part 6</a>). I also trust custom structure much more when it encodes exact domain laws (like symmetries or conservation constraints) than when it guesses at inductive biases. <a href="#fig-modes" class="figref" data-static-figref="1">Figure 3</a> maps these modes across stages of work.
+          Those results put reuse and bespoke modeling in different phases of a project rather than at odds. Early on, you want to learn what score is achievable and what moves it, which goes fastest with an off-the-shelf model or adapter. Once you have a tuned baseline, bespoke layers become clean scientific hypotheses tested against run-to-run noise (<a href="06-adopting-a-change.html">Part 6</a>). <a href="#fig-modes" class="figref" data-static-figref="1">Figure 2</a> maps where each mode fits.
         </p>
       </section>
 
       <figure class="schematic l-wide" id="fig-modes" role="group" aria-labelledby="fig-modes-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 3</span>
+          <span class="fig-num" data-static-fignum="1">Figure 2</span>
           <span class="fig-title" id="fig-modes-title">How much to reuse at each stage of a project</span>
           <span class="chip">Schematic</span>
         </figcaption>
@@ -201,33 +155,30 @@
           </div>
         </div>
         <p class="fig-caption">
-          Each row is a stage of a project, and its band covers the modes I would consider at that stage. The bands reflect my own view, informed by the papers cited under the diagram, while the Playbook's advice covers only the first row. The middle columns are the intermediate modes most projects use, such as a pre-trained backbone with a new output head, or a standard network with a custom input encoding or loss.
+          Each row is a project stage and its band marks which model-building modes I consider there. The bands are my own synthesis from the papers below the chart, whereas the Playbook's day-one rule covers only the first row. Middle columns handle everyday hybrids like a pre-trained backbone with a fresh output head.
         </p>
       </figure>
 
       <section class="prose" id="optimizer">
         <h2>Choosing an optimizer</h2>
         <p data-src="151-185">
-          With the architecture settled, the next decision is how to train it. The Playbook treats <a href="https://github.com/google-research/tuning_playbook#choosing-the-optimizer" target="_blank" rel="noopener">choosing the optimizer</a> with the same conservatism it applies to architectures: "Start with the most popular optimizer for the type of problem at hand." No optimizer dominates every workload, and fair optimizer comparisons are notoriously tricky <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite>, making a proven default the safe day-one baseline. Specifically, the authors favor Nesterov momentum SGD <cite data-ref="polyak1964"><span class="cit-num"><a href="#ref-polyak1964">[18]</a></span></cite><cite data-ref="nesterov1983"><span class="cit-num"><a href="#ref-nesterov1983">[17]</a></span></cite><cite data-ref="sutskever2013"><span class="cit-num"><a href="#ref-sutskever2013">[20]</a></span></cite>, alongside Adam <cite data-ref="kingma2014"><span class="cit-num"><a href="#ref-kingma2014">[13]</a></span></cite> and NAdam, describing the adaptive family as more general than momentum SGD (modern transformer pipelines usually substitute decoupled AdamW <cite data-ref="loshchilov2019"><span class="cit-num"><a href="#ref-loshchilov2019">[16]</a></span></cite>).
+          Once the architecture family is settled, pick how you'll train it. The Playbook's advice on <a href="https://github.com/google-research/tuning_playbook#choosing-the-optimizer" target="_blank" rel="noopener">choosing the optimizer</a> is just as conservative: start with the <dfn data-concept="optimizer-choice">most popular optimizer for the type of problem at hand</dfn>. Fair optimizer comparisons are hard to get right <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite>, and no update rule wins everywhere. Specifically, the authors lean on Nesterov momentum SGD <cite data-ref="polyak1964"><span class="cit-num"><a href="#ref-polyak1964">[18]</a></span></cite><cite data-ref="nesterov1983"><span class="cit-num"><a href="#ref-nesterov1983">[17]</a></span></cite><cite data-ref="sutskever2013"><span class="cit-num"><a href="#ref-sutskever2013">[20]</a></span></cite> alongside Adam <cite data-ref="kingma2014"><span class="cit-num"><a href="#ref-kingma2014">[13]</a></span></cite> and NAdam (Adam paired with Nesterov lookahead momentum), noting that adaptive rules are more general than momentum SGD. In current transformer and language pipelines, the standard variant is <strong>AdamW</strong> <cite data-ref="loshchilov2019"><span class="cit-num"><a href="#ref-loshchilov2019">[16]</a></span></cite>, which applies weight decay directly to the parameters instead of mixing it into the adaptive gradient.
         </p>
         <p data-src="164-176 181-183">
-          The second half of their advice matters just as much: "be prepared to give attention to all hyperparameters of the chosen optimizer." Adam exposes four tunable <dfn data-concept="optimizer-hyperparameters">optimizer hyperparameters</dfn> (learning rate $\eta$, $\beta_1$, $\beta_2$, and $\epsilon$), alongside decoupled weight decay $\lambda$ when using AdamW. Every extra axis multiplies tuning cost, especially early on when optimizer knobs act as <a data-concept="nuisance-hp" href="01-the-tuning-loop.html#roles">nuisance hyperparameters</a> around other scientific questions. That is why the Playbook suggests starting with SGD at fixed momentum, or Adam with fixed defaults for $\beta_1$, $\beta_2$, and $\epsilon$, and opening extra parameters only later.
-        </p>
-        <p>
-          That warning to watch every hyperparameter felt abstract until I plotted update trajectories on a valley low-dimensional enough to see directly.
+          The second half of the Playbook's advice is equally important: be ready to pay attention to every hyperparameter your optimizer introduces. Adam has four tunable <dfn data-concept="optimizer-hyperparameters">optimizer hyperparameters</dfn> (learning rate $\eta$, momentum decay $\beta_1$, second-moment decay $\beta_2$, and numerical stabilizer $\epsilon$), and AdamW adds decoupled weight decay $\lambda$ as a fifth. Each extra dimension multiplies your trial budget when optimizer settings act as <a data-concept="nuisance-hp" href="01-the-tuning-loop.html#roles">nuisance hyperparameters</a> around other scientific tests. So early on, start simple: SGD at fixed momentum $\gamma$, or AdamW with fixed defaults for $\beta_1$, $\beta_2$, and $\epsilon$, and unfreeze the secondary terms only when your budget grows.
         </p>
       </section>
 
       <section class="prose" id="update-step">
         <h2>What an update rule does in a narrow valley</h2>
         <p>
-          Training losses curve far more steeply in some directions of weight space than in others, and most differences between optimizers stem from how they handle that imbalance. To isolate the geometry cleanly, consider the simplest surface with narrow valleys, an axis-aligned two-dimensional quadratic bowl:
+          Training losses curve far more steeply in some weight directions than others, and most optimizer differences come from how they treat that gap. We can see the geometry directly on the simplest imbalanced surface, an axis-aligned 2D quadratic valley:
         </p>
         <div class="math-block">
           $$\ell(\theta_1, \theta_2) = \tfrac{1}{2}\left(20\,\theta_1^2 + \theta_2^2\right).$$
         </div>
         <p>
-          Here $\theta_1$ runs across the valley and $\theta_2$ along its floor. The curvature is $\mu_1 = 20$ across the valley and $\mu_2 = 1$ along it, giving condition number $\kappa = \mu_{\max}/\mu_{\min} = 20$; the top curvature is the <dfn data-concept="sharpness">sharpness</dfn> <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[3]</a></span></cite>. Under plain gradient descent, $\theta_{t+1} = \theta_t - \eta\,\nabla\ell(\theta_t)$, each coordinate updates independently:
+          Here $\theta_1$ cuts across the steep valley walls with curvature $\mu_1 = 20$, while $\theta_2$ runs along the flat floor with curvature $\mu_2 = 1$. Their ratio is the condition number $\kappa = \mu_{\max}/\mu_{\min} = 20$, and the top curvature (the largest eigenvalue of the loss Hessian) is the <dfn data-concept="sharpness">sharpness</dfn> <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[3]</a></span></cite>. Under plain gradient descent, $\theta_{t+1} = \theta_t - \eta\,\nabla\ell(\theta_t)$, the two axes update independently:
         </p>
         <div class="math-block">
           $$\begin{aligned}
@@ -236,45 +187,42 @@
           \end{aligned}$$
         </div>
         <p>
-          Each step multiplies each coordinate's error by a constant factor. Convergence requires that magnitude to stay below 1 in both directions. Along the steep direction that means $\eta &lt; 2/20 = 0.1$, or two over sharpness, and pushing above this <dfn data-concept="divergence-bound">stability limit</dfn> diverges <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[3]</a></span></cite>. The same mechanism governs real networks, which Gilmer et al. found train reliably only while sharpness remains bounded near $2/\eta$ <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[7]</a></span></cite>.
+          Every step multiplies each coordinate's error by a fixed factor, so convergence requires both multipliers to stay below 1 in magnitude. Along $\theta_1$, that caps the learning rate at $\eta &lt; 2/20 = 0.1$, or two over sharpness; stepping above this <dfn data-concept="divergence-bound">stability limit</dfn> diverges <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[3]</a></span></cite>. Real networks obey the same ceiling, with Gilmer et al. showing stable training persists only while sharpness stays near $2/\eta$ <cite data-ref="gilmer2021"><span class="cit-num"><a href="#ref-gilmer2021">[7]</a></span></cite>.
         </p>
       </section>
 
-      <figure class="fig" id="fig-gd-step" role="group" aria-labelledby="fig-gd-step-title"
-              data-playbook-quote="Stochastic gradient descent (SGD): θ_{t+1} = θ_t − η_t ∇l(θ_t)"
-              data-playbook-src="2034-2036"
-              data-playbook-caption="The SGD update rule, from the Playbook's appendix on update rules. The toy uses it with exact gradients and a constant learning rate.">
+      <figure class="fig" id="fig-gd-step" role="group" aria-labelledby="fig-gd-step-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 4</span>
+          <span class="fig-num" data-static-fignum="1">Figure 3</span>
           <span class="fig-title" id="fig-gd-step-title">One learning rate, two curvatures</span>
           <span class="chip">Interactive toy model</span>
         </figcaption>
-        <p class="fig-task">Drag the learning rate (the slider, or the handle on panel b) and watch the path in panel (a).</p>
-        <details class="fig-model"><summary>How this toy works</summary>
-          <p>Plain gradient descent on $\ell(\theta) = \tfrac12(20\theta_1^2 + \theta_2^2)$ from $\theta_0 = (-4, 3.5)$ with exact gradients and a constant learning rate. The path is drawn for up to 60 steps. Each coordinate follows $\theta_{i,t} = (1 - \eta\mu_i)^t\,\theta_{i,0}$ exactly, so the panels are closed-form. "Steps to the target" counts steps until the loss falls below 0.01 and stays there, the same target as <a href="#fig-update-rules" class="figref" data-static-figref="1">Figure 7</a> uses at loss scale 1.</p>
-        </details>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <p class="fig-task">Drag the learning rate slider (or the handle in panel b) and watch the trajectory in panel (a).</p>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): On the quadratic valley $\ell(\theta) = \tfrac12(20\theta_1^2 + \theta_2^2)$ from $\theta_0 = (-4, 3.5)$, gradient descent opens at $\eta = 0.091$, where each step multiplies $\theta_1$ by $-0.82$ (bouncing across the valley) and $\theta_2$ by $0.91$, taking 34 steps to fall below $0.01$. Past $\eta = 0.1$, $|1 - 20\eta|$ crosses 1 and the steep coordinate diverges.</p></noscript>
         <p class="fig-caption">
-          (a) The path of plain gradient descent across the contours of the valley, starting from $\theta_0 = (-4, 3.5)$. (b) The factor by which one step multiplies each coordinate's distance from the minimum, for the steep coordinate ($\mu_1 = 20$) and the floor coordinate ($\mu_2 = 1$). The figure opens at $\eta =$ <span data-p02="gd:lr">0.091</span>, where the steep coordinate flips sign every step and shrinks by a factor of <span data-p02="gd:r1">0.82</span>, while the floor coordinate shrinks by <span data-p02="gd:r2">0.91</span>. The run reaches the target loss in <span data-p02="gd:steps">34</span> steps. The dashed level at 1 marks no change. Above $\eta = 0.1$ (the tinted region) the steep factor exceeds 1 and the run diverges.
+          (a) Plain gradient descent path from $\theta_0 = (-4, 3.5)$. (b) Magnitude $|1 - \eta\mu_i|$ per step for the steep direction ($\mu_1 = 20$) and the floor ($\mu_2 = 1$). Opens at $\eta =$ <span data-p02="gd:lr">0.091</span>, where $\theta_1$ flips sign and shrinks by magnitude <span data-p02="gd:r1">0.82</span> while $\theta_2$ shrinks by <span data-p02="gd:r2">0.91</span> (reaching loss $0.01$ in <span data-p02="gd:steps">34</span> steps). The dashed line at 1 marks no progress per step; above $\eta = 0.1$ (tinted), the steep factor exceeds 1 and diverges.
         </p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>Exact gradient descent on $\ell(\theta) = \tfrac12(20\theta_1^2 + \theta_2^2)$ from $\theta_0 = (-4, 3.5)$ with a constant learning rate, plotted for up to 60 steps using closed-form $\theta_{i,t} = (1 - \eta\mu_i)^t\,\theta_{i,0}$. While panel (b) plots factor magnitudes $|1 - \eta\mu_i|$, the readout above reports the signed multiplier $1 - \eta\mu_i$ so sign flips are visible. Step counts record when the loss drops below $0.01$ and stays there, the same target <a href="#fig-update-rules" class="figref" data-static-figref="1">Figure 6</a> uses at loss scale 1.</p>
+        </details>
       </figure>
 
       <section class="prose">
         <p>
-          Drag the learning rate in <a href="#fig-gd-step" class="figref" data-static-figref="1">Figure 4</a> to make that tension concrete. Below $\eta = 0.05$, both coordinates shrink smoothly toward zero. Between 0.05 and 0.1, the steep coordinate overshoots and flips sign at each step, zig-zagging across the valley yet still shrinking; past 0.1 it diverges. Meanwhile the floor moves by $1 - \eta$ per step, staying above 0.9 at every stable step size. Thus the steepest direction caps the learning rate while the flattest direction sets the step count, magnifying slow progress as the condition number grows.
+          Try dragging $\eta$ in <a href="#fig-gd-step" class="figref" data-static-figref="1">Figure 3</a> across the regimes. Below $\eta = 0.05$, both axes shrink smoothly toward zero. Between $0.05$ and $0.1$, $\theta_1$ overshoots the center every step and zig-zags while still shrinking, whereas above $0.1$ it blows up. All the while, $\theta_2$ crawls by $1 - \eta$ per step (above $0.9$ everywhere stable). The steepest direction caps your learning rate, while the flattest direction sets how many steps you pay. As $\kappa$ grows, plain gradient descent slows to a crawl.
         </p>
         <p>
-          An effective update treats those two directions differently, which is what momentum and Adam do. <a href="#fig-three-rules" class="figref" data-static-figref="1">Figure 5</a> traces the opening steps of each method from the same start point, written in the notation of the Playbook's <a href="https://github.com/google-research/tuning_playbook#what-are-the-update-rules-for-all-the-popular-optimization-algorithms" target="_blank" rel="noopener">update-rules appendix</a>.
+          To break that bottleneck, you have to treat the steep and flat directions differently. <a href="#fig-three-rules" class="figref" data-static-figref="1">Figure 4</a> shows the first steps of SGD, momentum, and Adam from the same start point, matching the Playbook's <a href="https://github.com/google-research/tuning_playbook#what-are-the-update-rules-for-all-the-popular-optimization-algorithms" target="_blank" rel="noopener">update-rules appendix</a>:
         </p>
         <ul>
-          <li><strong>Momentum</strong> <cite data-ref="polyak1964"><span class="cit-num"><a href="#ref-polyak1964">[18]</a></span></cite> accumulates a velocity $u_{t+1} = \gamma u_t + \nabla\ell(\theta_t)$ and steps along it via $\theta_{t+1} = \theta_t - \eta\,u_{t+1}$ (Nesterov momentum <cite data-ref="nesterov1983"><span class="cit-num"><a href="#ref-nesterov1983">[17]</a></span></cite><cite data-ref="sutskever2013"><span class="cit-num"><a href="#ref-sutskever2013">[20]</a></span></cite> steps along $\gamma u_{t+1} + \nabla\ell(\theta_t)$). Oscillating signs across the valley cancel in $u$, whereas consistent signs along the floor build up to $1/(1-\gamma)$ times one gradient (tenfold at $\gamma = 0.9$).</li>
-          <li><strong>Adam</strong> <cite data-ref="kingma2014"><span class="cit-num"><a href="#ref-kingma2014">[13]</a></span></cite> tracks exponential averages of the gradient, $m_{t+1} = \beta_1 m_t + (1-\beta_1)\nabla\ell(\theta_t)$, and its squared coordinates, $v_{t+1} = \beta_2 v_t + (1-\beta_2)(\nabla\ell(\theta_t))^2$. Its update is $\theta_{t+1} = \theta_t - \eta\, b_{t+1}\, m_{t+1} / (\sqrt{v_{t+1}} + \epsilon)$, where $b_{t+1} = \sqrt{1 - \beta_2^{t+1}} / (1 - \beta_1^{t+1})$ removes zero-start bias. Normalizing per coordinate makes every step roughly $\eta$ wide regardless of curvature scale. (The Playbook writes Adam's step size as $\alpha$; I write $\eta$ uniformly.)</li>
+          <li><strong>Momentum</strong> <cite data-ref="polyak1964"><span class="cit-num"><a href="#ref-polyak1964">[18]</a></span></cite> tracks a velocity $u_{t+1} = \gamma u_t + \nabla\ell(\theta_t)$ and steps along $\theta_{t+1} = \theta_t - \eta\,u_{t+1}$ (Nesterov momentum <cite data-ref="nesterov1983"><span class="cit-num"><a href="#ref-nesterov1983">[17]</a></span></cite><cite data-ref="sutskever2013"><span class="cit-num"><a href="#ref-sutskever2013">[20]</a></span></cite> evaluates the lookahead mix $\gamma u_{t+1} + \nabla\ell(\theta_t)$). Oscillating signs across the valley cancel in $u$, while steady gradients along the floor build up by $1/(1-\gamma)$ (tenfold at $\gamma = 0.9$).</li>
+          <li><strong>Adam</strong> <cite data-ref="kingma2014"><span class="cit-num"><a href="#ref-kingma2014">[13]</a></span></cite> maintains moving averages of the gradient, $m_{t+1} = \beta_1 m_t + (1-\beta_1)\nabla\ell(\theta_t)$, and squared gradient, $v_{t+1} = \beta_2 v_t + (1-\beta_2)(\nabla\ell(\theta_t))^2$. Its update is $\theta_{t+1} = \theta_t - \eta\, b_{t+1}\, m_{t+1} / (\sqrt{v_{t+1}} + \epsilon)$, where $b_{t+1} = \sqrt{1 - \beta_2^{t+1}} / (1 - \beta_1^{t+1})$ removes zero-start bias. Dividing by $\sqrt{v_{t+1}}$ gives both coordinates roughly $\eta$-sized steps regardless of curvature. (The Playbook writes Adam's learning rate as $\alpha$; I write $\eta$ throughout.)</li>
         </ul>
       </section>
 
       <figure class="schematic l-wide" id="fig-three-rules" role="group" aria-labelledby="fig-three-rules-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 5</span>
+          <span class="fig-num" data-static-fignum="1">Figure 4</span>
           <span class="fig-title" id="fig-three-rules-title">The first steps of SGD, momentum and Adam</span>
           <span class="chip">Computed schematic</span>
         </figcaption>
@@ -282,40 +230,40 @@
           <div class="p02-rule" data-rule="sgd">
             <div class="p02-rule-head"><span class="p02-rule-name">SGD</span><span class="p02-rule-eq">$\Delta\theta = -\eta\,g$</span></div>
             <svg class="p02-rule-svg" viewBox="0 0 320 300" role="img" aria-label="SGD path and per-step updates"></svg>
-            <p class="p02-rule-note">Each step is proportional to the gradient, so it is large across the valley and small along the floor.</p>
+            <p class="p02-rule-note">Each step is proportional to the gradient, so it's large across the valley and tiny along the floor.</p>
           </div>
           <div class="p02-rule" data-rule="momentum">
-            <div class="p02-rule-head"><span class="p02-rule-name">Momentum</span><span class="p02-rule-eq">$\Delta\theta = -\eta\,(\gamma u + g)$</span></div>
+            <div class="p02-rule-head"><span class="p02-rule-name">Momentum</span><span class="p02-rule-eq">$\Delta\theta = -\eta\,u_{t+1}$</span></div>
             <svg class="p02-rule-svg" viewBox="0 0 320 300" role="img" aria-label="Momentum path and per-step updates"></svg>
-            <p class="p02-rule-note">Floor steps build up over several steps while the steps across the valley partly cancel.</p>
+            <p class="p02-rule-note">Consistent gradients along the floor build speed while back-and-forth gradients across the valley partly cancel.</p>
           </div>
           <div class="p02-rule" data-rule="adam">
             <div class="p02-rule-head"><span class="p02-rule-name">Adam</span><span class="p02-rule-eq">$\Delta\theta \approx -\eta\, m/\sqrt{v}$</span></div>
             <svg class="p02-rule-svg" viewBox="0 0 320 300" role="img" aria-label="Adam path and per-step updates"></svg>
-            <p class="p02-rule-note">Each coordinate is divided by its own gradient scale, so steps along the floor are as large as steps across it.</p>
+            <p class="p02-rule-note">Dividing each coordinate by its gradient scale makes floor steps match cross-valley steps.</p>
           </div>
         </div>
         <p class="fig-caption">
-          The top of each panel traces the first <span data-p02="rules:n">16</span> steps on the valley of <a href="#fig-gd-step" class="figref" data-static-figref="1">Figure 4</a>, starting from $\theta_0 = (-4, 3.5)$. Bottom strips display each step's coordinate update, across the valley ($\Delta\theta_1$) and along the floor ($\Delta\theta_2$), on a signed logarithmic scale from 0.01 to 10 (positive bars above zero). Settings shown: SGD at $\eta = $ <span data-p02="rules:sgd-lr">0.09</span>; momentum at $\eta =$ <span data-p02="rules:mom-lr">0.04</span> and $\gamma = 0.6$; Adam at $\eta =$ <span data-p02="rules:adam-lr">0.3</span> with $\beta_1 = 0.9$, $\beta_2 = 0.999$, and $\epsilon = 10^{-8}$. Final losses after 16 steps are <span data-p02="rules:sgd-loss">0.43</span>, <span data-p02="rules:mom-loss">0.18</span>, and <span data-p02="rules:adam-loss">0.34</span>; learning rates were chosen for clarity rather than speed.
+          The first <span data-p02="rules:n">16</span> steps on the valley of <a href="#fig-gd-step" class="figref" data-static-figref="1">Figure 3</a> from $\theta_0 = (-4, 3.5)$, with signed-log coordinate step sizes below (0.01 to 10; positive bars up). Settings: SGD at $\eta =$ <span data-p02="rules:sgd-lr">0.09</span>; momentum at $\eta =$ <span data-p02="rules:mom-lr">0.04</span>, $\gamma = 0.6$; Adam at $\eta =$ <span data-p02="rules:adam-lr">0.3</span>, $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$. Losses after 16 steps are <span data-p02="rules:sgd-loss">0.43</span>, <span data-p02="rules:mom-loss">0.18</span>, and <span data-p02="rules:adam-loss">0.34</span> (rates chosen for visual clarity rather than speed).
         </p>
       </figure>
 
       <section class="prose">
         <p>
-          Do not read too much into this picture. An axis-aligned valley is the ideal case for Adam because independent coordinate scaling separates steep from flat directions cleanly. On a rotated valley that couples weights across axes, per-coordinate normalization mixes curvatures together. Treat the toy as intuition for single-step geometry, not a leaderboard: ranking optimizers requires real workloads tuned carefully on both sides.
+          Keep one caveat in mind here. An axis-aligned quadratic is the best-case surface for Adam because coordinate-wise scaling separates the steep and flat directions, whereas a rotated valley couples parameters across axes and mixes curvatures inside $\sqrt{v}$. Treat this toy as intuition for single-step geometry rather than an optimizer ranking; picking winners takes real benchmarks with tuned baselines on both sides.
         </p>
       </section>
 
       <section class="prose" id="families">
         <h2>Optimizer families nest inside each other</h2>
         <p>
-          Earlier you saw the Playbook call Adam and NAdam "more general than SGD with momentum." Choi et al. <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite> make that ordering precise: one optimizer contains another when some choice of its hyperparameters reproduces, at least approximately, the other's updates. Setting $\gamma = 0$ collapses momentum to SGD; letting $\epsilon$ grow large relative to $\sqrt{v}$ turns Adam back into momentum, producing the hierarchy in <a href="#fig-optimizer-families" class="figref" data-static-figref="1">Figure 6</a>.
+          The Playbook describes Adam and NAdam as "more general than SGD with momentum." Choi et al. <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite> make that ordering exact. One optimizer contains another when some choice of its hyperparameters reproduces (at least approximately) the other's steps. Setting $\gamma = 0$ turns momentum into SGD, and making $\epsilon$ large relative to $\sqrt{v}$ turns Adam back into momentum, giving the nested hierarchy in <a href="#fig-optimizer-families" class="figref" data-static-figref="1">Figure 5</a>.
         </p>
       </section>
 
       <figure class="schematic" id="fig-optimizer-families" role="group" aria-labelledby="fig-optimizer-families-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 6</span>
+          <span class="fig-num" data-static-fignum="1">Figure 5</span>
           <span class="fig-title" id="fig-optimizer-families-title">SGD, momentum and Adam as nested families</span>
           <span class="chip">Schematic</span>
         </figcaption>
@@ -334,72 +282,69 @@
           <div class="p02-nest-side">
             <div class="p02-nest-card">
               <span class="p02-kicker">Same pattern</span>
-              <p>NAdam reduces to Nesterov momentum, and RMSProp with momentum ($\gamma = 0.9$ in the Playbook's table) reduces to momentum, by the same large-$\epsilon$ limit.</p>
+              <p>NAdam reduces to Nesterov momentum, and RMSProp with momentum reduces to momentum at large $\epsilon$ (scaling the effective rate as $\eta/\sqrt{\epsilon}$ because RMSProp puts $\epsilon$ inside the square root).</p>
             </div>
             <div class="p02-nest-card p02-nest-catch">
               <span class="p02-kicker">The condition</span>
-              <p>The inclusion holds only when the outer family's extra hyperparameters are tuned. With $\epsilon$ fixed at $10^{-8}$, Adam cannot reach momentum's behavior. Choi et al. found the best $\epsilon$ spanned 10 orders of magnitude across four workloads.</p>
+              <p>The inclusion holds only when the outer family's extra hyperparameters are tuned. With $\epsilon$ stuck at $10^{-8}$, Adam can't reproduce momentum's behavior; Choi et al. found optimal $\epsilon$ values spanning 10 orders of magnitude across four workloads.</p>
             </div>
           </div>
         </div>
         <p class="fig-caption">
-          Each family contains the next one in as a special case of its hyperparameters. The reductions follow from the update rules in the Playbook's appendix, and the ordering comes from Choi et al. (2019), who state that as tuning approaches optimality, a more general optimizer can never underperform its special cases.
+          Each family contains the inner one as a hyperparameter limit. As Choi et al. (2019) note, once tuning approaches optimality, a more general optimizer should never underperform its special cases.
         </p>
       </figure>
 
       <section class="prose">
         <details class="math-aside">
           <summary>Why a large $\epsilon$ turns Adam into momentum</summary>
-          <p>Write $g_t = \nabla\ell(\theta_t)$. With $m_0 = 0$, Adam's first moment in the Playbook's form is a weighted sum of past gradients, and momentum's velocity with $u_0 = 0$ is the same sum without the factor $(1 - \beta_1)$:</p>
+          <p>Write $g_t = \nabla\ell(\theta_t)$. With $m_0 = 0$ and $u_0 = 0$, Adam's first moment is the same exponentially weighted gradient sum as momentum's velocity apart from a leading $(1 - \beta_1)$ factor:</p>
           <div class="math-block">
             $$\begin{aligned}
               m_{t+1} &= (1-\beta_1)\sum_{k=0}^{t} \beta_1^{k}\, g_{t-k}, \\
               u_{t+1} &= \sum_{k=0}^{t} \gamma^{k}\, g_{t-k}.
             \end{aligned}$$
           </div>
-          <p>With $\gamma = \beta_1$, $m_{t+1} = (1 - \beta_1)\,u_{t+1}$. When every coordinate has $\sqrt{v_{t+1}} \ll \epsilon$, Adam's update is approximately</p>
+          <p>When $\gamma = \beta_1$, $m_{t+1} = (1 - \beta_1)\,u_{t+1}$. Once $\sqrt{v_{t+1}} \ll \epsilon$ in every coordinate, Adam's update approaches</p>
           <div class="math-block">
             $$\theta_{t+1} \approx \theta_t - \eta^{\text{mom}}_t\, u_{t+1},$$
           </div>
-          <p>which is momentum with a learning rate that depends on the step:</p>
+          <p>where the effective momentum learning rate is</p>
           <div class="math-block">
             $$\eta^{\text{mom}}_t = \frac{\eta\,(1-\beta_1)}{\epsilon}\cdot\frac{\sqrt{1 - \beta_2^{t+1}}}{1 - \beta_1^{t+1}}.$$
           </div>
-          <p>The second factor is Adam's bias correction $b_{t+1}$. It tends to 1 as $t$ grows, so after the first few thousand steps (for $\beta_2 = 0.999$) Adam matches momentum with $\gamma = \beta_1$ and learning rate $\eta(1-\beta_1)/\epsilon$. Before then the match is approximate, which is why Choi et al. describe Adam as able to "approximately simulate" momentum.</p>
-          <p>Many libraries place $\epsilon$ outside the bias-corrected $\sqrt{\hat v_t}$ instead of the raw $\sqrt{v_t}$. In that form the step-dependent factor is $(1 - \beta_1)/(1 - \beta_1^{t+1})$ and the condition is $\sqrt{\hat v_t} \ll \epsilon$. The reduction also scales with the loss: multiplying the loss by $s$ scales $\sqrt{v}$ by $s$, so the matching $\epsilon$ grows by $s$ too.</p>
+          <p>The bias-correction ratio $b_{t+1}$ converges to 1 after a few thousand steps (for $\beta_2 = 0.999$), leaving momentum with $\gamma = \beta_1$ and rate $\eta(1-\beta_1)/\epsilon$. Because early steps differ slightly, Choi et al. describe Adam as able to "approximately simulate" momentum.</p>
+          <p>Libraries that place $\epsilon$ outside the bias-corrected $\sqrt{\hat v_{t+1}}$ instead of raw $\sqrt{v_{t+1}}$ change the step factor to $(1 - \beta_1)/(1 - \beta_1^{t+1})$ under $\sqrt{\hat v_{t+1}} \ll \epsilon$. Multiplying the loss by $s$ also multiplies $\sqrt{v}$ by $s$, so matching momentum scales $\epsilon$ by $s$ as well.</p>
         </details>
         <p>
-          That inclusion hierarchy has a sharp consequence for optimizer comparisons. Whenever Adam's four hyperparameters are properly tuned, it should never lose badly to momentum because momentum sits inside Adam as a limit. If Adam loses anyway, the culprit is almost always the search space. Choi et al. demonstrated this by overturning published optimizer benchmarks just by widening the hyperparameter grid, noting that search-space choice "may be the single most important factor explaining the rankings" <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite>. On ImageNet ResNet-50, their tuned NAdam run achieved 77.1% accuracy at $\epsilon = 9{,}475$, eight orders of magnitude away from the common $10^{-8}$ default.
+          That inclusion hierarchy explains why optimizer benchmarks mislead so often. Properly tuned, Adam shouldn't lose badly to momentum because momentum lives inside Adam's hyperparameter space. When Adam loses anyway, the search space is usually too narrow. Choi et al. overturned published optimizer rankings simply by widening hyperparameter grids, concluding that search-space choice "may be the single most important factor explaining the rankings" <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[2]</a></span></cite>. On ImageNet ResNet-50, their tuned NAdam run hit 77.1% accuracy at $\epsilon = 9{,}475$, eight orders of magnitude away from the usual $10^{-8}$ default.
         </p>
         <p data-src="1645-1661">
-          Tuning all four knobs consumes trials, however. For Adam, the Playbook's FAQ (<a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">tuning Adam's hyperparameters</a>) orders them by study budget, as covered in <a data-concept="adam-rule" href="01-the-tuning-loop.html#budget">Part 1</a>: sweep only learning rate below 10 trials, add $\beta_1$ from 10 to 25, add $\epsilon$ above 25, and tune $\beta_2$ only once well above 25 trials are affordable. That staging is the Playbook authors' practical judgment; Choi et al. avoid ranking Adam's knobs and instead tune all of them together once tens of runs fit the budget.
+          Tuning all four Adam settings takes trials, so the Playbook's FAQ (<a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">how to tune Adam</a>) stages them by study budget rather than opening everything at once. <a href="01-the-tuning-loop.html#budget">Part 1</a> gives the four-tier ladder, starting with learning rate alone below 10 trials and freeing $\beta_1$, $\epsilon$, and $\beta_2$ as the budget grows.
         </p>
         <h3 id="beyond-adam">Beyond diagonal Adam: structured preconditioners, Muon, and schedule-free rules</h3>
         <p>
-          Since the Playbook's 2023 snapshot, two shifts have reshaped everyday optimizer practice beyond diagonal Adam. First, large matrix-heavy architectures increasingly use preconditioners that account for correlations across weights rather than scaling each scalar coordinate alone. <strong>Shampoo</strong> <cite data-ref="gupta2018"><span class="cit-num"><a href="#ref-gupta2018">[9]</a></span></cite> maintains compact Kronecker-factored second-moment statistics per tensor, and <strong>SOAP</strong> <cite data-ref="vyas2024"><span class="cit-num"><a href="#ref-vyas2024">[22]</a></span></cite> improves Shampoo's stability by running AdamW inside Shampoo's preconditioner eigenbasis. Along a lighter path, <strong>Muon</strong> <cite data-ref="jordan2024muon"><span class="cit-num"><a href="#ref-jordan2024muon">[12]</a></span></cite> updates hidden linear weight matrices via momentum orthogonalized with Newton-Schulz iterations while keeping embeddings, classifier heads, and scalar gains/biases on AdamW; recent scaling studies establish weight decay and per-parameter update scaling as essential to match its small-scale speedups in billion-parameter pre-training <cite data-ref="liu2025muon"><span class="cit-num"><a href="#ref-liu2025muon">[15]</a></span></cite>.
+          Adam adapts step sizes one scalar weight at a time, which ignores correlations across the rows and columns of a whole weight matrix. Since the Playbook's 2023 snapshot, matrix-aware optimizers try to exploit that structure directly. <strong>Shampoo</strong> <cite data-ref="gupta2018"><span class="cit-num"><a href="#ref-gupta2018">[9]</a></span></cite> and <strong>SOAP</strong> <cite data-ref="vyas2024"><span class="cit-num"><a href="#ref-vyas2024">[22]</a></span></cite> approximate curvature along rows and columns separately (SOAP stabilizes the original method by running AdamW in that rotated coordinate frame). Along a lighter path, <strong>Muon</strong> <cite data-ref="jordan2024muon"><span class="cit-num"><a href="#ref-jordan2024muon">[12]</a></span></cite> pushes hidden weight-matrix updates toward equal strength across orthogonal directions (using fast Newton-Schulz matrix steps) while leaving embeddings, classifier heads, and 1D gains on AdamW. Recent scaling studies <cite data-ref="liu2025muon"><span class="cit-num"><a href="#ref-liu2025muon">[15]</a></span></cite> confirm that decoupled weight decay and per-parameter scaling are critical to carry Muon's small-scale gains into billion-parameter runs.
         </p>
         <p>
-          Second, <strong>Schedule-Free</strong> optimization <cite data-ref="defazio2023"><span class="cit-num"><a href="#ref-defazio2023">[4]</a></span></cite><cite data-ref="defazio2024"><span class="cit-num"><a href="#ref-defazio2024">[5]</a></span></cite> unifies learning-rate decay scheduling with iterate averaging without adding new hyperparameters past momentum. That gives teams an attractive option when committing to a fixed <code>max_train_steps</code> upfront is awkward (<a href="07-training-horizon.html">Part 7</a>). Across all of these newer rules, Choi et al.'s experimental warning still bites just as hard: structured optimizers bring their own update-scaling constants and mixed-parameter splits, so benchmarking any newcomer against AdamW requires tuning every conditional parameter cleanly rather than copying an Adam learning rate.
+          On a separate front, <strong>Schedule-Free</strong> optimization <cite data-ref="defazio2023"><span class="cit-num"><a href="#ref-defazio2023">[4]</a></span></cite><cite data-ref="defazio2024"><span class="cit-num"><a href="#ref-defazio2024">[5]</a></span></cite> combines momentum with iterate averaging on the fly, letting you evaluate and stop at any point without picking a decay horizon upfront (<a href="07-training-horizon.html">Part 7</a>). As a practical rule of thumb, stick with AdamW (or SGD+momentum) when getting started.<span class="sidenote">On academic or modest compute budgets, switching away from AdamW rarely fixes a stuck run. More often than not, you lose more points to a clipped learning-rate grid or under-trained baseline than you gain from a fancier update rule.</span> Save Muon or SOAP for large matrix-heavy runs where you can afford to retune separate parameter-group rules, and reach for Schedule-Free when your stopping horizon is open-ended.
         </p>
       </section>
 
       <section class="prose" id="learning-rates">
         <h2>Learning rates do not transfer between optimizers</h2>
         <p data-src="676-688">
-          Even the learning rate, though shared in name across rules, behaves differently in each optimizer. In its section on <a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">hyperparameter roles</a>, the Playbook uses the optimizer as its textbook <a data-concept="conditional-hp" href="01-the-tuning-loop.html#conditional">conditional hyperparameter</a>: Nesterov momentum and Adam learning rates occupy separate hyperparameter types whose good values "typically differ by several orders of magnitude."
+          Even though every optimizer calls a setting the "learning rate," optimal values rarely transfer across rules. In its <a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">hyperparameter roles</a> section, the Playbook uses optimizers as its canonical <a data-concept="conditional-hp" href="01-the-tuning-loop.html#conditional">conditional hyperparameter</a>: Nesterov momentum and Adam learning rates live on completely different scales and often differ by orders of magnitude.
         </p>
         <p>
-          This toy isolates one geometric reason why. Multiply the loss by a constant $s$, as when summing a batch instead of averaging or reweighting loss terms. Every gradient grows by $s$, so sharpness multiplies by $s$ and the SGD stability limit drops to $2/(20\,s)$. Plain Adam cancels $s$ in both $m$ and $\sqrt{v}$, leaving its updates unchanged whenever $\epsilon$ is small. (In modern <strong>AdamW</strong> <cite data-ref="loshchilov2019"><span class="cit-num"><a href="#ref-loshchilov2019">[16]</a></span></cite>, decoupled weight decay $-\eta\lambda\theta_t$ bypasses the adaptive gradient denominator, improving generalization while making total decay depend on $\eta\lambda$ separately from any gradient scaling.) <a href="#fig-update-rules" class="figref" data-static-figref="1">Figure 7</a> places these rules side by side, and its tour steps through each limit.
+          Rescaling the loss shows one geometric reason why. Multiply the loss by a constant $s$ (for example, summing a batch instead of averaging, or adding a weighted auxiliary loss). Every gradient multiplies by $s$, so sharpness rises by $s$ and SGD's stability limit falls to $2/(20\,s)$. Plain Adam divides $m$ by $\sqrt{v}$, canceling $s$ out whenever $\epsilon$ stays small. (In <strong>AdamW</strong> <cite data-ref="loshchilov2019"><span class="cit-num"><a href="#ref-loshchilov2019">[16]</a></span></cite>, decoupled weight decay $-\eta\lambda\theta_t$ bypasses the gradient denominator, which often improves generalization while tying effective decay to $\eta\lambda$ separately from loss scale.) Use <a href="#fig-update-rules" class="figref" data-static-figref="1">Figure 6</a> to compare those rules directly across loss scales.
         </p>
       </section>
 
       <figure class="fig l-wide" id="fig-update-rules" role="group" aria-labelledby="fig-update-rules-title"
-              data-shows="optimizer-hyperparameters,divergence-bound,sharpness"
-              data-playbook-quote="No optimizer is the &quot;best&quot; across all types of machine learning problems and model architectures. [...] We recommend sticking with well-established, popular optimizers, especially when starting a new project. [...] Be prepared to give attention to all hyperparameters of the chosen optimizer."
-              data-playbook-src="151-185"
-              data-playbook-caption="The Playbook's section on choosing the optimizer.">
+              data-shows="optimizer-hyperparameters,divergence-bound,sharpness">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 7</span>
+          <span class="fig-num" data-static-fignum="1">Figure 6</span>
           <span class="fig-title" id="fig-update-rules-title">Each update rule has its own best learning rate</span>
           <span class="chip">Interactive toy model</span>
         </figcaption>
@@ -412,53 +357,53 @@
             At $\eta = 0.2$ Adam reaches the target in <span data-num="fig-update-rules:model:adam-fastest-steps-c1">79</span> steps, while SGD and momentum diverge. In panel (b) Adam's curve stays within 1.5 times its fewest steps from 0.068 to 1, a range of more than a decade. SGD stays within 1.5 times its best only between 0.062 and 0.091.
           </div>
           <div class="fig-tut-step-data" data-label="Multiply the loss by 100" data-params='{"scale":"100","lr":0.2,"focus":"sgd","mg":0.9}'>
-            Now the loss is multiplied by 100. The sharpness rises to <span data-num="fig-update-rules:model:sharpness">2,000</span> and SGD's stability limit falls to <span data-num="fig-update-rules:model:sgd-bound">0.001</span>, so SGD's curve in panel (b) moves a hundredfold to the left. Adam's curve does not move, and it still takes <span data-num="fig-update-rules:scale-100:adam-steps">79</span> steps at $\eta = 0.2$.
+            Now the loss is multiplied by 100. The sharpness rises to <span data-num="fig-update-rules:model:sharpness">2,000</span> and SGD's stability limit falls to <span data-num="fig-update-rules:model:sgd-bound">0.001</span>, so SGD's curve in panel (b) moves a hundredfold to the left. Adam's curve doesn't move, and it still takes <span data-num="fig-update-rules:scale-100:adam-steps">79</span> steps at $\eta = 0.2$.
           </div>
           <div class="fig-tut-step-data" data-label="Tune momentum's γ" data-params='{"scale":"1","lr":0.12,"focus":"momentum","mg":0.4}'>
             At its default $\gamma = 0.9$, momentum needs <span data-num="fig-update-rules:model:momentum-fastest-steps-c1">85</span> steps at its best rate, more than plain SGD. This valley is too mild for that much momentum. With $\gamma = 0.4$ and $\eta = 0.12$ it needs 13 steps and beats SGD's best. A more general optimizer beats its special case once its extra hyperparameter is tuned.
           </div>
         </div>
 
-        <p class="fig-task">Drag the learning rate, switch the loss scale, click a rule name in panel (b) or (c) to inspect its sliders, or toggle Nesterov, RMSProp, and NAdam in the control deck.</p>
+        <p class="fig-task">Drag the learning rate, change Loss scale s below the panels, or click Momentum or Adam in panel (b) or (c) to inspect its equation and sliders. Under "Rules shown, at most three", toggle off one active rule first to swap in Nesterov, RMSProp, or NAdam.</p>
         <div class="fig-panels"></div>
-        <noscript class="fig-nojs"><p>Interactive figure: enable JavaScript to adjust controls and view live plots.</p></noscript>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): At loss scale $s = 1$, plain SGD reaches the target loss slowest above 0.091 and diverges past 0.1 (fastest 34 steps at $\eta = 0.091$), while Adam reaches it in 79 steps at $\eta = 0.2$ (a 2.2x ratio in optimal rate). Multiplying the loss by $s = 100$ drops SGD's fastest rate a hundredfold to $0.00091$, whereas Adam's stays at $0.2$ (a 220x gap).</p></noscript>
         <p class="fig-caption">
           SGD (blue, filled circles), momentum (gold, open circles), and Adam (purple, open diamonds) on $\ell(\theta) = \tfrac{s}{2}(20\,\theta_1^2 + \theta_2^2)$ with loss scale $s$ from $\theta_0 = (-4, 3.5)$. (a) Paths at the chosen learning rate. (b) Steps to the target ($0.01\,s$) across <span data-num="fig-update-rules:model:rates">97</span> learning rates, with crosses on diverged runs, rings on each fastest rate, and the focus rule's stability limit dash-dotted. (c) Loss against step. Opens at $s = 1$ and $\eta = 0.082$, where all three rules converge.
         </p>
         <details class="fig-model"><summary>How this toy works</summary>
-          <p>All six rules follow the Playbook's update-rules appendix using exact gradients and constant learning rates. By default the plot draws SGD, momentum, and Adam; you can toggle Nesterov, RMSProp, and NAdam in the rule toggles. Secondary defaults are $\gamma = 0.9$, $\beta_1 = 0.9$, $\beta_2 = 0.999$, and $\epsilon = 10^{-8}$. Loss scale $s$ takes values 1, 10, and 100 while the target scales identically as a fixed fraction of initial loss.</p>
-          <p>SGD diverges above $2/(20\,s)$ (<span data-num="fig-update-rules:model:sgd-bound-c1">0.1</span> at $s = 1$, <span data-num="fig-update-rules:model:sgd-bound">0.001</span> at $s = 100$); heavy-ball momentum diverges above $2(1+\gamma)/(20\,s)$ (<span data-num="fig-update-rules:model:momentum-bound-c1">0.19</span> at $s = 1$, $\gamma = 0.9$). SGD's fastest rate drops from <span data-num="fig-update-rules:model:sgd-fastest-lr-c1">0.091</span> ($s = 1$) to <span data-num="fig-update-rules:model:sgd-fastest-lr">0.00091</span> ($s = 100$), while Adam's holds at <span data-num="fig-update-rules:model:adam-fastest-lr">0.2</span>, pushing Adam's fastest rate from <span data-num="fig-update-rules:model:adam-over-sgd-fastest-c1">2.2</span> to <span data-num="fig-update-rules:model:adam-over-sgd-fastest">220</span> times SGD's.</p>
-          <p>Runs diverge past magnitude <span data-num="fig-update-rules:model:divergence-threshold">10³</span> and stop at step <span data-num="fig-update-rules:model:axis-end">10,000</span>. "Steps to the target" marks the final crossing below target loss. The toy omits gradient noise and aligns with the axes, favoring Adam.</p>
+          <p>All six update rules follow the Playbook's appendix on exact gradients with constant learning rates. Three rules load under <strong>Rules shown, at most three</strong> (SGD, Momentum, and Adam); uncheck one before turning on Nesterov, RMSProp, or NAdam. Clicking a rule name in panel (b) or (c) or picking a setting under <strong>Loss scale s</strong> below the panels updates the equation display and exposes any extra sliders (SGD has none). Default secondary settings are $\gamma = 0.9$, $\beta_1 = 0.9$, $\beta_2 = 0.999$, and $\epsilon = 10^{-8}$. Loss scale $s$ takes values 1, 10, and 100 while the target loss scales proportionally.</p>
+          <p>SGD diverges above $2/(20\,s)$ (<span data-num="fig-update-rules:model:sgd-bound-c1">0.1</span> at $s = 1$, <span data-num="fig-update-rules:model:sgd-bound">0.001</span> at $s = 100$), and heavy-ball momentum diverges above $2(1+\gamma)/(20\,s)$ (<span data-num="fig-update-rules:model:momentum-bound-c1">0.19</span> at $s = 1$, $\gamma = 0.9$). SGD's fastest rate drops from <span data-num="fig-update-rules:model:sgd-fastest-lr-c1">0.091</span> ($s = 1$) to <span data-num="fig-update-rules:model:sgd-fastest-lr">0.00091</span> ($s = 100$), while Adam's holds at <span data-num="fig-update-rules:model:adam-fastest-lr">0.2</span>, shifting Adam's fastest rate from <span data-num="fig-update-rules:model:adam-over-sgd-fastest-c1">2.2</span> to <span data-num="fig-update-rules:model:adam-over-sgd-fastest">220</span> times SGD's.</p>
+          <p>Runs diverge past magnitude <span data-num="fig-update-rules:model:divergence-threshold">10³</span> and stop at step <span data-num="fig-update-rules:model:axis-end">10,000</span>. "Steps to the target" records the last crossing below target loss. Because the toy is noiseless and axis-aligned, it represents the most favorable geometry for Adam.</p>
         </details>
       </figure>
 
       <section class="prose">
         <p data-src="678-686">
-          The numbers tell one story. At loss scale 1, Adam's fastest rate is <span data-num="fig-update-rules:model:adam-over-sgd-fastest-c1">2.2</span> times SGD's; at loss scale 100, that ratio jumps to <span data-num="fig-update-rules:model:adam-over-sgd-fastest">220</span>. In both regimes well-tuned SGD reaches target faster than Adam (<span data-num="fig-update-rules:model:sgd-fastest-steps-c1">34</span> versus <span data-num="fig-update-rules:model:adam-fastest-steps-c1">79</span> steps). Adam's real asset here is insensitivity rather than peak speed: one good learning rate survives across scales. Always give each optimizer its own learning-rate sweep, and re-sweep after anything that rescales the loss.
+          At loss scale 1, Adam's fastest rate is <span data-num="fig-update-rules:model:adam-over-sgd-fastest-c1">2.2</span> times SGD's, and at loss scale 100 that ratio jumps to <span data-num="fig-update-rules:model:adam-over-sgd-fastest">220</span>. Even though tuned SGD beats Adam in raw step count here (<span data-num="fig-update-rules:model:sgd-fastest-steps-c1">34</span> vs. <span data-num="fig-update-rules:model:adam-fastest-steps-c1">79</span> steps), Adam's strength is scale insensitivity. One good learning rate survives across loss rescalings. Always give each optimizer its own learning-rate sweep, and re-sweep whenever anything rescales your loss.
         </p>
       </section>
 
       <section class="prose" id="initial">
         <h2>A simple first configuration</h2>
         <p data-src="390-397">
-          Even with architecture and optimizer picked, day one demands concrete numbers. The Playbook's guide on <a href="https://github.com/google-research/tuning_playbook#choosing-the-initial-configuration" target="_blank" rel="noopener">choosing the initial configuration</a> names what to specify: model dimensions (such as depth), optimizer hyperparameters (starting learning rate, or AdamW decay), and training length. Getting a sane first run takes manual iteration and a bit of trial and error.
+          With architecture and optimizer chosen, you still need concrete numbers in the first config. The Playbook's guide on <a href="https://github.com/google-research/tuning_playbook#choosing-the-initial-configuration" target="_blank" rel="noopener">choosing the initial configuration</a> lists the three ingredients to set: model dimensions (such as depth), optimizer hyperparameters (like learning rate), and the total step limit <code>max_train_steps</code>. Getting a sane baseline working usually takes a few quick manual sanity checks.<span class="sidenote">When you pull an open-source repo, it's really tempting to copy its full 300-epoch ImageNet recipe (cosine warmup, mixup, label smoothing, stochastic depth) into your first test script. Don't. Strip those extras out first, confirm your data pipeline beats chance, and earn each addition back in its own round.</span>
         </p>
         <p data-src="398-412">
-          The Playbook anchors this step in a <dfn data-concept="simple-config">simple initial configuration</dfn> that runs fast, uses modest resources, and delivers a "reasonable" baseline:
+          The Playbook recommends a <dfn data-concept="simple-config">simple initial configuration</dfn> built around three properties:
         </p>
         <ul data-src="400-412">
-          <li><strong>Simple</strong> avoids untested extras on day one so you never waste early runs tuning unhelpful additions. The Playbook recommends starting with a constant learning rate before adding a decay schedule (modern LLM pre-training runs likewise separate constant-phase testing from cooldown schedules, covered in <a href="07-training-horizon.html">Part 7</a>).</li>
-          <li><strong>Fast and low-resource</strong> keeps every exploratory round cheap by starting from a compact member of the architecture family.</li>
-          <li><strong>Reasonable</strong> depends on the domain, but at minimum your validation score must handily beat random guessing.</li>
+          <li><strong>Simple</strong> drops optional extras on day one so early runs never spend time tuning untested additions. For standard networks, start with a constant learning rate before adding warmup or cosine decay (covered in <a href="07-training-horizon.html">Part 7</a>), and turn off extra regularizers such as label smoothing (softening one-hot targets), mixup (blending input pairs), or stochastic depth (randomly dropping residual blocks).</li>
+          <li><strong>Fast and low-resource</strong> keeps early iteration cheap by starting from a compact member of the architecture family.</li>
+          <li><strong>Reasonable</strong> depends on the problem, though your baseline should beat random guessing on validation before you move on.</li>
         </ul>
         <p>
-          <a href="#fig-initial-config" class="figref" data-static-figref="1">Figure 8</a> puts that minimal starter beside the crowded config I am tempted to write on day one. Everything cut from the stripped config waits cleanly to enter its own later round as a testable hypothesis.
+          In practice, two concrete habits get that starter config running without guessing in the dark. First, overfit a single tiny batch to make sure your loss drops rapidly and labels aren't scrambled. Second, run a quick coarse log sweep over the learning rate alone (roughly $10^{-4}$ to $3 \times 10^{-3}$ for AdamW, or $10^{-3}$ to $10^{-1}$ for SGD+momentum) with secondary settings fixed, adjusting the center if the curve diverges or barely moves. Where "strip everything" has real exceptions, respect your model family: classic ConvNets and MLPs train fine at constant learning rate with zero decay, whereas Transformers and ViTs usually need a short warmup and decoupled weight decay right from day one to stay stable, and fine-tuning a pre-trained model starts roughly 10× to 100× lower in learning rate than training from scratch. <a href="#fig-initial-config" class="figref" data-static-figref="1">Figure 7</a> contrasts a kitchen-sink starter file with the stripped baseline.
         </p>
       </section>
 
       <figure class="schematic l-wide" id="fig-initial-config" role="group" aria-labelledby="fig-initial-config-title">
         <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 8</span>
+          <span class="fig-num" data-static-fignum="1">Figure 7</span>
           <span class="fig-title" id="fig-initial-config-title">A day-one config file, before and after simplifying</span>
           <span class="chip">Schematic</span>
         </figcaption>
@@ -467,7 +412,7 @@
             <div class="p02-config-head"><span class="p02-config-dot" aria-hidden="true"></span>Everything at once</div>
             <ul class="p02-config-lines">
               <li><code>model</code><div class="p02-val"><span>ResNet, 50 layers</span><em class="p02-tag">slow</em></div></li>
-              <li><code>optimizer</code><div class="p02-val"><span>AdamW, all 4 tuned</span><em class="p02-tag">many trials</em></div></li>
+              <li><code>optimizer</code><div class="p02-val"><span>AdamW, all 5 tuned</span><em class="p02-tag">many trials</em></div></li>
               <li><code>lr_schedule</code><div class="p02-val"><span>warmup + cosine decay</span><em class="p02-tag">tied to step count</em></div></li>
               <li><code>label_smoothing</code><div class="p02-val"><span>0.1</span><em class="p02-tag">untested</em></div></li>
               <li><code>mixup</code><div class="p02-val"><span>0.2</span><em class="p02-tag">untested</em></div></li>
@@ -480,7 +425,7 @@
             <div class="p02-config-head"><span class="p02-config-dot" aria-hidden="true"></span>Simple initial configuration</div>
             <ul class="p02-config-lines">
               <li><code>model</code><div class="p02-val"><span>ResNet, 18 layers</span><em class="p02-tag p02-tag-ok">fast</em></div></li>
-              <li><code>optimizer</code><div class="p02-val"><span>Adam, β₁, β₂, ε at defaults</span><em class="p02-tag p02-tag-ok">sweep lr only</em></div></li>
+              <li><code>optimizer</code><div class="p02-val"><span>AdamW, β₁, β₂, ε, λ fixed</span><em class="p02-tag p02-tag-ok">sweep lr only</em></div></li>
               <li><code>lr_schedule</code><div class="p02-val"><span>constant</span><em class="p02-tag p02-tag-ok">one number</em></div></li>
               <li class="p02-deferred"><code>label_smoothing</code><div class="p02-val"><span>off</span><em class="p02-tag p02-tag-later">later round</em></div></li>
               <li class="p02-deferred"><code>mixup</code><div class="p02-val"><span>off</span><em class="p02-tag p02-tag-later">later round</em></div></li>
@@ -490,117 +435,91 @@
           </div>
         </div>
         <p class="fig-caption">
-          An example image-classification config, with illustrative values. The left file turns on every feature the final model might use. The right file follows the Playbook's guidance: a smaller model, a constant learning rate, fixed secondary optimizer hyperparameters and no extra regularizers. Each feature marked "later round" waits for a round in which it is the scientific hyperparameter.
+          An illustrative image-classification starter config. The left file turns on every feature the final model might want; the right shrinks to ResNet-18, constant learning rate, AdamW with fixed defaults and weight decay while sweeping learning rate alone, and optional regularizers off until each becomes a scientific question in its own round.
         </p>
       </figure>
 
       <section class="prose">
         <p data-src="1817-1834">
-          One small extra belongs in that first run because it costs almost nothing now and saves hours later. The Playbook advises tracking the L2 norm of the global gradient throughout training to catch incipient spikes early. Logging that <a data-concept="gradient-norm" data-forward href="08-training-instabilities.html#diagnosis">gradient norm</a> from day one builds a clean healthy baseline before anything breaks (<a href="08-training-instabilities.html">Part 8</a>).
+          Add one lightweight diagnostic to that first run because it's essentially free and pays for itself later. Track the L2 norm of the global gradient across steps (<a data-concept="gradient-norm" data-forward href="08-training-instabilities.html#diagnosis">gradient norm</a>) so you establish a healthy baseline before training instabilities show up (<a href="08-training-instabilities.html">Part 8</a>).
         </p>
       </section>
 
       <section class="prose" id="step-budget">
         <h2>A provisional number of training steps</h2>
         <p data-src="413-423">
-          The last entry in the starting config is the <dfn data-concept="provisional-budget">initial number of training steps</dfn>, which has no safe universal default. The Playbook frames it as a tension between two pulls (<a href="#fig-step-budget" class="figref" data-static-figref="1">Figure 9</a>). Longer runs often reach better accuracy and can be less brittle to tune, whereas shorter runs slash iteration latency and let more trials run in parallel. The trade-off is asymmetric: an oversized initial budget easily gets baked into tuned decay schedules, making it painful to cut later.
+          The final entry in that first config is the <dfn data-concept="provisional-budget">initial number of training steps</dfn>, and there's no universal number to copy. Pick a provisional horizon long enough that validation error drops noticeably past chance on your quick sweep, yet short enough that a handful of trials finish inside a comfortable turnaround window.
         </p>
-      </section>
-
-      <figure class="schematic" id="fig-step-budget" role="group" aria-labelledby="fig-step-budget-title">
-        <figcaption class="fig-head">
-          <span class="fig-num" data-static-fignum="1">Figure 9</span>
-          <span class="fig-title" id="fig-step-budget-title">The trade-off in the first step budget</span>
-          <span class="chip">Schematic</span>
-        </figcaption>
-        <div class="p02-budget">
-          <div class="p02-budget-track" aria-hidden="true">
-            <span class="p02-budget-end">fewer steps</span>
-            <span class="p02-budget-bar"></span>
-            <span class="p02-budget-end">more steps</span>
-          </div>
-          <div class="p02-budget-sides">
-            <div class="p02-budget-side p02-budget-short">
-              <svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2.5h6"/></svg>
-              <p><strong>Faster rounds.</strong> Each run finishes sooner and uses less compute, so more experiments fit in a week and more run in parallel.</p>
-            </div>
-            <div class="p02-budget-side p02-budget-long">
-              <svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l6-7 4 3 8-10"/><path d="M15 5h6v6"/></svg>
-              <p><strong>Better results, easier tuning.</strong> Longer runs can reach lower error and make tuning easier.</p>
-            </div>
-          </div>
-          <div class="p02-budget-warn">
-            <svg class="p02-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5"/><path d="M12 17.3v.2"/></svg>
-            <p>A budget chosen too large is hard to shrink once the learning-rate schedule has been tuned around it.</p>
-          </div>
-        </div>
-        <p class="fig-caption">
-          The Playbook's considerations for the initial number of training steps. Both ends have costs, so the first value is provisional. <a href="07-training-horizon.html">Part 7</a> shows how to refine it from the runs themselves.
-        </p>
-      </figure>
-
-      <section class="prose">
-        <p data-src="1190-1200">
-          Whatever number you start with, the Playbook is firm that <a data-concept="max-train-steps" data-forward href="07-training-horizon.html#not-bound">max_train_steps</a> should never be tuned inside a study. Fix one step count for every trial in the round and revise it afterwards once checkpoint curves show whether training plateaued (<a href="07-training-horizon.html#sweep">Part 7</a>).
+        <p data-src="413-423 1190-1200">
+          That balance is deliberately asymmetric. Longer runs often reach lower error and make tuning more forgiving, whereas shorter runs let you iterate faster and run more experiments in parallel. Because a decay schedule gets calibrated around the total run length, an oversized budget gets baked in early and is painful to shrink later. Whatever number you pick, never tune <a data-concept="max-train-steps" data-forward href="07-training-horizon.html#not-bound">max_train_steps</a> as a hyperparameter inside a study. Fix one step count across every trial in the round and adjust it between rounds once checkpoint curves show whether training plateaued (<a href="07-training-horizon.html#sweep">Part 7</a>).
         </p>
       </section>
 
       <section class="prose in-practice" id="in-practice">
         <h2>In practice</h2>
-        <ol class="practice-steps">
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3"/><path d="M13 15h3"/></svg></span>
-            <div>
-              <h3>Check the groundwork</h3>
-              <p>Verify clean data splits, a reliable training and evaluation script, and evaluation metrics matching deployment. <a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">Playbook ↗</a></p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="4" rx="1"/><rect x="4" y="10" width="16" height="4" rx="1"/><rect x="4" y="16.5" width="16" height="4" rx="1"/></svg></span>
-            <div>
-              <h3>Reproduce the closest working model</h3>
-              <p>Find the paper nearest your problem and reproduce its architecture. <a href="https://github.com/google-research/tuning_playbook#choosing-the-model-architecture" target="_blank" rel="noopener">Playbook ↗</a> When a pre-trained backbone fits the domain and data are limited, fine-tuning or LoRA is also a strong baseline. <span class="p02-ours">My addition</span></p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18c3-9 7-12 16-13"/><path d="M15 4.5l5 .5-1.5 4.6"/><circle cx="4.5" cy="18" r="1.6"/></svg></span>
-            <div>
-              <h3>Use the most popular optimizer for the problem type</h3>
-              <p>Keep secondary optimizer hyperparameters at defaults early on ($\gamma$, or Adam's $\beta_1$, $\beta_2$, $\epsilon$) and unfreeze them as your trial budget grows. <a href="https://github.com/google-research/tuning_playbook#choosing-the-optimizer" target="_blank" rel="noopener">Playbook ↗</a></p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h11l-2 3.5 2 3.5H5"/></svg></span>
-            <div>
-              <h3>Strip the first configuration</h3>
-              <p>Start with a compact model, constant learning rate, and no extra regularizers, sweeping learning rate until the baseline beats chance. <a href="https://github.com/google-research/tuning_playbook#choosing-the-initial-configuration" target="_blank" rel="noopener">Playbook ↗</a></p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2.5h6"/></svg></span>
-            <div>
-              <h3>Fix a provisional step budget</h3>
-              <p>Hold <code>max_train_steps</code> identical across every trial in a study and log the global gradient norm from run one. <a href="https://github.com/google-research/tuning_playbook#deciding-how-long-to-train-when-training-is-not-compute-bound" target="_blank" rel="noopener">Playbook ↗</a></p>
-            </div>
-          </li>
-          <li>
-            <span class="practice-steps-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></span>
-            <div>
-              <h3>Re-sweep the learning rate after a switch</h3>
-              <p>Any optimizer change or loss rescaling demands a fresh learning-rate sweep before interpreting results. <a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">Playbook ↗</a></p>
-            </div>
-          </li>
-        </ol>
+        <p>
+          Before launching your first systematic tuning study, walk through six day-one checks:
+        </p>
+        <ul class="practice-list">
+          <li><strong>Verify the pipeline and loss first.</strong> Check data splits, deployment-matched metrics, and single-batch overfitting before sweeping anything (<a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Reproduce an established baseline.</strong> Match the closest published architecture, or adapt an open pre-trained backbone (full or LoRA) when labeled data fit a related domain (<a href="https://github.com/google-research/tuning_playbook#choosing-the-model-architecture" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Default to an established optimizer.</strong> Start with SGD+momentum or AdamW, keeping secondary optimizer parameters fixed at defaults until your budget justifies opening them (<a href="https://github.com/google-research/tuning_playbook#choosing-the-optimizer" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Keep the starter configuration spare.</strong> Begin with a compact model variant, drop optional regularizers, log the global gradient norm, and sweep learning rate across a coarse log grid until validation beats chance (<a href="https://github.com/google-research/tuning_playbook#choosing-the-initial-configuration" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Fix a provisional step budget.</strong> Keep <code>max_train_steps</code> constant across every trial in a round and adjust it only after inspecting learning curves (<a href="https://github.com/google-research/tuning_playbook#deciding-how-long-to-train-when-training-is-not-compute-bound" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+          <li><strong>Re-sweep learning rate after any switch.</strong> Changing optimizers, weight-decay setups, or loss scaling requires a fresh learning-rate sweep before reading comparisons (<a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">Playbook ↗</a>).</li>
+        </ul>
+
+        <h3>Day-one starting configs across setups</h3>
+        <p>
+          How strictly you strip the starter config depends on what you're training:
+        </p>
+        <div class="practice-scenarios-wrap">
+          <table class="practice-scenarios">
+            <thead>
+              <tr>
+                <th scope="col">Project setup</th>
+                <th scope="col">Day-one model &amp; schedule</th>
+                <th scope="col">Optimizer &amp; coarse LR range</th>
+                <th scope="col">Keep vs. defer to later rounds</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">From-scratch CNN or MLP</th>
+                <td data-label="Day-one model &amp; schedule">Compact standard variant (e.g., ResNet-18), constant learning rate</td>
+                <td data-label="Optimizer &amp; coarse LR range">SGD+momentum ($\gamma = 0.9$, $\eta \sim 10^{-3}$ to $10^{-1}$) or AdamW ($\eta \sim 10^{-4}$ to $3\times 10^{-3}$)</td>
+                <td data-label="Keep vs. defer to later rounds">Leave off mixup, label smoothing, stochastic depth, and cosine decay until baseline runs beat chance.</td>
+              </tr>
+              <tr>
+                <th scope="row">From-scratch Transformer or ViT</th>
+                <td data-label="Day-one model &amp; schedule">Small standard depth/width with short linear warmup + constant or simple decay</td>
+                <td data-label="Optimizer &amp; coarse LR range">AdamW ($\eta \sim 10^{-4}$ to $3\times 10^{-3}$), fixed $\beta_1, \beta_2, \epsilon$ and moderate default $\lambda$</td>
+                <td data-label="Keep vs. defer to later rounds">Keep warmup and decoupled weight decay to prevent early spikes; defer heavy augmentation and $\beta_2/\epsilon$ sweeps.</td>
+              </tr>
+              <tr>
+                <th scope="row">Fine-tuning an open backbone (full or LoRA)</th>
+                <td data-label="Day-one model &amp; schedule">Pre-trained weights + new linear head (or LoRA adapters), short warmup</td>
+                <td data-label="Optimizer &amp; coarse LR range">AdamW with lower $\eta \sim 10^{-5}$ to $3\times 10^{-4}$ (higher end for LoRA or heads only)</td>
+                <td data-label="Keep vs. defer to later rounds">Avoid high from-scratch learning rates that overwrite pre-trained features; defer architecture surgery until tuned.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="prose" id="where">
         <h2>Where this fits</h2>
         <p>
-          The decisions in this post sit at the opening of the Playbook's workflow, ahead of the batch size in <a href="03-batch-size.html">Part 3</a> and ahead of the first study. Click any node below to trace where each step leads.
+          These choices settle the opening of the Playbook's workflow ahead of batch-size sizing in <a href="03-batch-size.html">Part 3</a> and your first tuning round.
         </p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 2 on the tuning process flowchart</strong>
+            Walk from the baseline check through choosing a proven model, optimizer, and starter configuration.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?post=2">Open flowchart →</a>
+        </div>
       </section>
-
-      <div class="playbook-map" data-active-zone="setup" data-default-node="s_arch"></div>
 
       <section class="refs" id="references">
         <h2>References</h2>
@@ -627,8 +546,6 @@
   <script src="../js/refs.js"></script>
   <script src="../js/concepts.js"></script>
   <script src="../../../assets/blog/js/article.js"></script>
-  <script src="../js/data/flowmap-data.js"></script>
-  <script src="../../../assets/blog/js/flowmap.js"></script>
   <script src="../../../assets/blog/js/core/chart.js"></script>
   <script src="../../../assets/blog/js/core/runtime.js"></script>
   <script src="../js/figures/f2-1-update-rules.js"></script>

@@ -1,6 +1,6 @@
 /*
- * variance.js: the variance-components toy of reruns and repeated studies (TP.variance), for F7.1
- * and SC4.2.
+ * variance.js: the variance-components toy of reruns and repeated studies (TP.variance), for
+ * Part 6's rerun and repeated-study figures.
  *
  * Ported from version 1's p3-variance.js (TP.models.variance), with its numbers unchanged. It is
  * the decomposition of Bouthillier et al. (2021, Eq. 7); the Gaussian study offset is ours. In
@@ -13,10 +13,8 @@
  * one study's selection and belongs to the configuration that study selected, so its reruns gather
  * around mu_c + u_c, the selected configuration's own error, and only a repeated study draws a new
  * offset.
- * SC4.2's cases use init, rerun and stats alone,
- * and read each case's gain against the site's adoption yardstick, the standard error of the
- * difference of the two rerun means, sqrt(s_A^2/N_A + s_B^2/N_B), with no threshold (the site's
- * reading of L1101-L1109); F7.1's readout reads the same quantity.
+ * Presets use init, rerun and stats alone, reading each case's gain against the standard error of
+ * the difference of the two rerun means, sqrt(s_A^2/N_A + s_B^2/N_B).
  * Version 1's figure compared two adoption rules, and its functions stay for the tests alone; their
  * thresholded rerun rule is not the site's yardstick. The single comparison adopts B when
  * y_B < y_A, and the rerun rule adopts B when
@@ -219,12 +217,12 @@
 
   /* ---------- version 2: the action form of F7.1 ---------- */
 
-  var MU = 23;                  // the incumbent's error averaged over studies, in points (version 1's)
-  var TRUE_DIFFERENCE = -0.2;   // the candidate's mean over studies minus the incumbent's (calibrated; C7)
-  var INCUMBENT_RERUNS = 5;     // reruns of the incumbent in the state at step 0 (calibrated; C7)
+  var MU = 23;                  // the incumbent's error averaged over studies, in points
+  var TRUE_DIFFERENCE = -0.2;   // the candidate's mean over studies minus the incumbent's
+  var INCUMBENT_RERUNS = 5;     // reruns of the incumbent in the state at step 0
 
-  /* trialSd and studySd are standard deviations in percentage points. study-larger and
-     study-smaller are the contrasting cases of L1091-L1093 (calibrated; C7 and the lead's ruling). */
+  /* trialSd and studySd are standard deviations in percentage points; study-larger and
+     study-smaller cover contrasting variance regimes around the Playbook's benchmarks. */
   var PRESETS = Object.freeze({
     playbook: Object.freeze({ trialSd: 0.1, studySd: 0.3 }),
     bouthillier: Object.freeze({ trialSd: 0.3, studySd: 0.3 }),
@@ -243,8 +241,8 @@
    * init(preset, seed = 1, o) -> the state at step 0, a plain object the runtime can clone:
    * {preset, trialSd, studySd, mu, delta, candidate: {offset, runs: []}, incumbent: {offset,
    * runs: [{value, jitter}]}, studies: []}. preset is a key of PRESETS or {trialSd, studySd}.
-   * o = {delta = TRUE_DIFFERENCE, incumbentReruns = INCUMBENT_RERUNS} sets the settings SC4.2's
-   * cases state (a true gain of 0.03 or 0.4 points, read against the standard error of the
+   * o = {delta = TRUE_DIFFERENCE, incumbentReruns = INCUMBENT_RERUNS} configures optional comparison
+   * presets (for example, a gain of 0.03 or 0.4 points read against the standard error of the
    * difference of the rerun means). Offsets are in percentage points. The candidate's and the incumbent's study
    * offsets are normals 1 and 2 of fork 'reruns:offsets' of the seed, the incumbent's k-th rerun
    * uses normal k of fork 'reruns:incumbent', and its jitter uniform k of fork 'reruns:jitter'.

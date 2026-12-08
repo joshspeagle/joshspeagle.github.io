@@ -25,16 +25,16 @@
  * by side from the column's centre, with the cased, unfilled quartile box over it, and
  * beside it the retrain spread as a data-red error bar of +/-0.001 around the median.
  * Where a bin holds more dots than the column holds at 4.5-px spacing, the column's spacing shrinks
- * so that its widest bin fits, and the dots overlap (work-order exception 2 in the report).
+ * so that its widest bin fits, and the dots overlap.
  *
- * Work-order exceptions:
- *   1. Panel (b)'s y axis is CAL.domains.b.y, whose top B_TOP the calibration sets below the
- * largest best. On the full range the box at
+ * Layout notes:
+ *   1. Panel (b)'s y axis is CAL.domains.b.y, whose top B_TOP sits below the
+ *      largest best. On the full range the box at
  *      K = 20 is 3 px tall and the bracket 1.4 px at 1440 x 790. B_TOP holds the upper quartile
- *      at K = 6 of every seed from 1 to 1,000 (the calibration's check). Bests above it stand on
- * the top edge under an arrowhead, with the largest named, series style
+ *      at K = 6 for every seed from 1 to 1,000. Bests above it stand on
+ *      the top edge under an arrowhead, with the largest labeled.
  *   2. The stack's spacing shrinks where a bin overflows its column (above).
- *   3. The spec gives no recordPanel. The runtime's record press maps the record panel's x axis to
+ *   3. The figure has no recordPanel. The runtime's record press maps the record panel's x axis to
  *      steps, and (b)'s x axis is K. The counter stands in (b)'s header, written from ctx.counter,
  *      and a press or Enter on a dot of (b) sets the cursor to that draw; hovering a dot shows its
  *      study in (a) while the run is paused.
@@ -549,37 +549,6 @@ var CAL = {
       readout: function (state, ctx) {
         var s = ctx && ctx.preview != null && ctx.run ? ctx.run.state() : state;
         return readoutText(s, shownKs(ctx && ctx.values));
-      },
-      table: function (state, ctx) {
-        var shown = shownKs(ctx && ctx.values), rows = [], pool = poolOf(state.seed);
-        var boxes = {};
-        KS.forEach(function (K) { boxes[K] = boxOf(state, K); });
-        [['q25', '25th percentile'], ['median', 'Median'], ['q75', '75th percentile'], ['iqr', 'Interquartile range']].forEach(function (d) {
-          var row = { what: d[1] };
-          KS.forEach(function (K) { row['k' + K] = boxes[K] ? boxes[K][d[0]] : null; });
-          rows.push(row);
-        });
-        for (var t = 1; t <= state.n; t++) {
-          var row2 = { what: 'Study ' + t };
-          KS.forEach(function (K, k) { row2['k' + K] = state.b[k][t - 1]; });
-          rows.push(row2);
-        }
-        pool.forEach(function (tr, i) {
-          rows.push({ what: 'Pool trial ' + (i + 1), lr: tr.u, wd: tr.v, err: tr.feasible ? tr.y : null });
-        });
-        var num = function (v) { return v == null ? '' : f4(v); };
-        var cols = [{ key: 'what', label: 'Row' }];
-        KS.forEach(function (K) {
-          cols.push({ key: 'k' + K, label: 'Best of ' + K + (shown.indexOf(K) >= 0 ? '' : ' (hidden)'), format: function (v, r) { return r.what === 'Interquartile range' && v != null ? sig2(v) : num(v); } });
-        });
-        cols.push({ key: 'lr', label: 'Learning rate', format: function (v) { return v == null ? '' : lrText(v); } });
-        cols.push({ key: 'wd', label: 'Weight decay', format: function (v) { return v == null ? '' : lrText(v); } });
-        cols.push({ key: 'err', label: 'Validation error', format: function (v, r) { return r.lr == null ? '' : v == null ? 'diverged' : f4(v); } });
-        return {
-          columns: cols, rows: rows,
-          caption: 'The quartiles of the best of each K after ' + fmt.int(state.n) + ' simulated studies, the best of each study, and the pool of ' +
-            BK.POOL_SIZE + ' trials at seed ' + state.seed + '. The retrain spread is ±' + sig2(BRACKET) + ' around each median.'
-        };
       },
       quantities: function (state) { return quantitiesOf(state); }
     });

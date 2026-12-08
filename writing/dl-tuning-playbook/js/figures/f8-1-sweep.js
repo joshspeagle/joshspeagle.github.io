@@ -1,18 +1,18 @@
 /*
- * f8-1-sweep.js: figure F8.1, the sweep window (fig-sweep), on page 8 #sweep.
+ * f8-1-sweep.js: figure fig-sweep, the sweep window, on page 7 #sweep.
  *
  * Fixed-frame figure with a draggable window and no dock.
  *
- * The model is Toy D with early instability off (h0 = hInf), each constant learning rate run for
- * 200,000 steps, and TP.toyD.stepsToThreshold at the site's fit threshold of 10^-3. No run is
- * computed in the page: calibration checks.calibrate.js writes every number
- * into CAL, which npm run generate copies below. Every rate is the printed rate, CAL.lrScale
- * (TP.toyD.LR_SCALE, one half) times the model rate (toyD.js, "Learning-rate scale"). The figure
- * works in the model's decades u, the rate being CAL.lrScale 10^u: CAL.tables.curve holds the
- * steps to fit at 40 rates per decade from u = -3 to 0 (curve index j is u = -3 + j/40, the rate
- * 0.0005 to 0.5), and CAL.tables.runs holds each quarter-decade rate's loss curve at about 320
- * log-spaced steps (runs index j/10). The grid is seven rates a quarter decade apart, from
- * u = center - 0.75 to center + 0.75, so each grid rate is a row of both tables.
+ * The model tracks expected training loss with early instability off (h0 = hInf), each constant
+ * learning rate run for 200,000 steps, and TP.toyD.stepsToThreshold at the site's fit threshold of
+ * 10^-3. No run is computed in the page: calibration writes every number into CAL. Every rate is
+ * the printed rate, CAL.lrScale (TP.toyD.LR_SCALE, one half) times the model rate (toyD.js,
+ * "Learning-rate scale"). The figure works in the model's decades u, the rate being
+ * CAL.lrScale 10^u: CAL.tables.curve holds the steps to fit at 40 rates per decade from u = -3 to 0
+ * (curve index j is u = -3 + j/40, the rate 0.0005 to 0.5), and CAL.tables.runs holds each
+ * quarter-decade rate's loss curve at about 320 log-spaced steps (runs index j/10). The grid is
+ * seven rates a quarter decade apart, from u = center - 0.75 to center + 0.75, so each grid rate
+ * is a row of both tables.
  *
  * Panel (a), steps to fit against learning rate: x the model's decade u over CAL.domains.a.x,
  * drawn as a linear axis with ticks at the printed rates 10^k, named 10^k; y the steps to
@@ -20,24 +20,24 @@
  * window (no fill) whose two edges stand on the lowest and the highest grid rate, each named on
  * the x axis in the reader token and carrying a handle; a drag on either handle moves the whole
  * window, which always holds seven rates. A rate that fits is a filled model-blue circle, a rate
- * that does not fit within 200,000 steps an open circle at the top edge, a
- * rate that diverges a cross at the top edge. The fastest rate is ringed. The callout "fastest
- * rate at the grid's edge" stands, with its leader, exactly when the ringed rate is the lowest or
- * the highest in the window. With `landscape`, the steps to fit at every rate of CAL.tables.curve
- * that fits are a context-grey line. Pointing at a grid rate (C.pointHover) draws its loss curve
- * in (b) until the pointer leaves; the state does not change.
+ * that does not fit within 200,000 steps an open circle at the top edge, a rate that diverges a
+ * cross at the top edge. The fastest rate is ringed. The callout "fastest rate at the grid's
+ * edge" stands, with its leader, exactly when the ringed rate is the lowest or the highest in the
+ * window. With `landscape`, the steps to fit at every rate of CAL.tables.curve that fits are a
+ * context-grey line. Pointing at a grid rate (C.pointHover) draws its loss curve in (b) until the
+ * pointer leaves; the state does not change.
  *
  * Panel (b), loss against step, the inset: x step, log, 1 to 200,000; y training loss, log, over
  * CAL.domains.b.y. The loss curve of the fastest grid rate, or of the rate pointed at, in model
  * blue, with a filled marker where it crosses the fit threshold. The threshold is a dashed limit,
  * its value named on the y axis in reference ink and its name "fit threshold (ours)" set as a
- * direct label on the line (the report's work-order exception 1). A run that diverges leaves the
- * frame and ends in a cross at the top edge.
+ * direct label on the line. A run that diverges leaves the frame and ends in a cross at the top
+ * edge.
  *
  * The parameters: center (the model's decade u of the middle rate, -2.25 to -0.75 by 0.25, so the
- * middle rate is 0.00281 to 0.0889; two handles on (a),
- * transition, no ghost) and landscape (preset alone, cut, no ghost). Presets "centered" (key
- * centered) and "show the whole curve" (key landscape) from CAL.presets. No seed, no dock.
+ * middle rate is 0.00281 to 0.0889; two handles on (a), transition, no ghost) and landscape
+ * (preset alone, cut, no ghost). Presets "centered" (key centered) and "show the whole curve"
+ * (key landscape) from CAL.presets. No seed, no dock.
  */
 (function () {
   'use strict';
@@ -333,8 +333,7 @@
   var fmt = {
     lr: function (u) { return sig3(rate(u)); },
     /* a handle's text: the grid rate nearest u, so that a handle read during a transition, whose
-       value then lies between two grid rates, names a rate the grid draws (the review notes,
-       finding 7: 0.0564 read at 10^-1.249 while the window moved) */
+       value then lies between two grid rates, snaps to a rate drawn on the grid */
     gridLr: function (u) { return sig3(rate(round2(Math.round(u / STEP) * STEP))); },
     steps: function (v) { return sig3(v); },
     int: function (v) { return TP.fmt.byName('int')(v); },
@@ -610,7 +609,7 @@
     return e ? e.form : null;
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout, quantities ---------- */
 
   function readout(state) {
     var thr = 'a loss of ' + fmt.exp(THRESHOLD);
@@ -626,32 +625,6 @@
       lead += ' Across the whole curve, training fits fastest near ' + fmt.lr(minPt.u) + ' (' + fmt.steps(Math.pow(10, minPt.ly)) + ' steps).';
     }
     return lead;
-  }
-
-  function table(state) {
-    var rows = state.grid.map(function (r) {
-      var c = CAL.tables.curve[+r.j], notes = [];
-      if (r.j === state.bestJ) notes.push('fastest in the grid' + (state.edge === 'upper' ? ', at the upper edge' : state.edge === 'lower' ? ', at the lower edge' : ''));
-      if (r.mark === 'nofit') notes.push('does not fit, an open circle at the top edge');
-      if (r.mark === 'diverged') notes.push('diverged, a cross at the top edge');
-      return { lr: c.lr, steps: c.steps, mark: r.mark, note: notes.join('; '), set: 'grid' };
-    });
-    if (state.curve.length) {
-      CAL.tables.curve.forEach(function (c) {
-        rows.push({ lr: c.lr, steps: c.steps, mark: c.diverged ? 'diverged' : c.steps == null ? 'nofit' : 'fit', note: '', set: 'whole curve' });
-      });
-    }
-    return {
-      columns: [
-        { key: 'set', label: 'Drawn as' },
-        { key: 'lr', label: 'Learning rate', format: sig3 },
-        { key: 'steps', label: 'Steps to fit', format: function (v, r) { return r.mark === 'fit' ? fmt.steps(v) : r.mark === 'diverged' ? 'diverged' : 'no fit within ' + fmt.int(LIMIT); } },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: rows,
-      caption: 'The seven learning rates of the grid from ' + fmt.lr(state.lo) + ' to ' + fmt.lr(state.hi) + ', each with the steps its constant-rate run takes to reach a training loss of ' +
-        fmt.exp(THRESHOLD) + ' within ' + fmt.int(LIMIT) + ' steps' + (state.curve.length ? ', then every rate of the whole curve' : '')
-    };
   }
 
   function quantities(state) {
@@ -693,7 +666,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

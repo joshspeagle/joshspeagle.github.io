@@ -140,18 +140,6 @@
     }
   }
 
-  function table(s) {
-    return {
-      columns: [
-        { key: 't', label: 'Step' },
-        { key: 'theta', label: 'Weight θ', format: function (v) { return Math.abs(v) < 1e4 ? sgn(v) : v.toExponential(2); } },
-        { key: 'loss', label: 'Loss', format: function (v) { return v < 1e4 ? f2(v) : v.toExponential(2); } }
-      ],
-      rows: s.rows,
-      caption: 'Gradient descent from θ = ' + THETA0 + ' at η = ' + f2(s.eta) + ' with curvature μ = ' + s.h
-    };
-  }
-
   function quantities(s) {
     return { eta: s.eta, h: s.h, eh: s.eh, ratio: s.ratio, limit: s.limit, 'first-out': s.firstOut };
   }
@@ -163,7 +151,7 @@
         eta: {
           type: 'number', default: 0.2, domain: [0.05, 0.75], snap: 0.05, change: 'cut', ghost: false,
           control: 'slider', label: 'Learning rate η', format: f2,
-          ticks: function (v) { var h = H[v.bowl || 'narrow']; return [{ value: 2 / h, text: '2/μ' }]; }
+          ticks: function (v) { var lim = 2 / H[v.bowl || 'narrow']; return lim <= 0.75 ? [{ value: lim, text: '2/μ' }] : []; }
         },
         bowl: {
           type: 'choice', default: 'narrow', domain: ['narrow', 'wide'], change: 'cut', ghost: false,
@@ -173,7 +161,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

@@ -1,40 +1,36 @@
 /*
- * f8-3-extend.js: figure F8.3, extending a schedule (fig-extend).
+ * f8-3-extend.js: figure fig-extend, extending a schedule.
  *
- * Fixed figure (fig l-wide) with one slider, the Round 2 length k from 1.5 to 8 Round 1 lengths, a readout, and
- * the schedules computed from TP.schedules at the current k. CAL keeps the default state (k = 4)
- * and the caption's quantities. It draws the playbook's Round 2 advice (README L1346-L1352) and the pitfall
- * the playbook names (L1287-L1288) as closed-form shapes.
+ * Fixed wide figure with one slider, the Round 2 length k from 1.5 to 8 Round 1 lengths, a
+ * readout, and the schedules computed from TP.schedules at the current k. CAL keeps the default
+ * state (k = 4) and the caption's quantities. It draws the Playbook's Round 2 advice and the
+ * pitfall it warns against as closed-form shapes.
  *
- * The model. TP.schedules (site/js/lib/schedules.js) in closed form, base rate 1, Round 1 of length 1
- * and Round 2 of length k, with k and Round 1's constant fraction c from CAL.defaults (4 and 0.8,
- * version 1's settings). For each family, TP.schedules.schedule(family, kind, {k, c}) gives Round 1
- * ('round1'), the playbook's extension ('extension': the linear decay keeps its length, L1348-L1349;
- * the cosine stretches to k, L1350-L1352) and the pitfall ('pitfall': Round 1 continued at its final
- * rate, 0, to k). TP.schedules.belowHalf gives the steps each Round 2 schedule spends below half the
- * base rate and their fraction of Round 2. Half the base rate is the site's measure of the
- * playbook's "too small of a learning rate" (L1287-L1288).
+ * The model. TP.schedules (js/lib/schedules.js) in closed form, base rate 1, Round 1 of length 1
+ * and Round 2 of length k, with k and Round 1's constant fraction c from CAL.defaults (4 and 0.8).
+ * For each family, TP.schedules.schedule(family, kind, {k, c}) gives Round 1 ('round1'), the
+ * Playbook's extension ('extension': linear decay keeps its decay length fixed; cosine stretches
+ * across k) and the pitfall ('pitfall': Round 1 continued at its final rate, 0, to k).
+ * TP.schedules.belowHalf gives the steps each Round 2 schedule spends below half the base rate
+ * and their fraction of Round 2.
  *
  * The panels, one per family, share both axes: x step as a multiple of Round 1's length, 0 to k, and
  * y learning rate as a fraction of the base rate, 0 to 1 (CAL.domains).
  *   (a) linear decay after a constant phase, and (b) cosine decay. Each frame draws Round 1 in context
  *       grey to step 1, the pitfall's continuation from step 1 to k in third gold with open circles,
- *       and the playbook's extension in model blue with filled circles, markers thinned to 24 px
- * on the rows of CAL.tables.schedules. On [0, 1] the pitfall is Round 1 itself, so
+ *       and the Playbook's extension in model blue with filled circles, markers thinned to 24 px
+ *       on the rows of CAL.tables.schedules. On [0, 1] the pitfall is Round 1 itself, so
  *       its gold line starts where Round 1 ends. Half the base rate is a dashed limit named on the y
  *       axis, "half the base rate (ours)".
  *   Under each frame a strip (its own panel, data-panel "a-below" or "b-below", on the frame's x
  *   pixel range) marks, one row per Round 2 schedule, the steps below half the base rate: a filled
  *   model-blue bar for the extension and an open third-gold bar for the pitfall, so that the rows
- * differ by fill as well as by hue, with the fraction of Round 2 printed at each
+ *   differ by fill as well as by hue, with the fraction of Round 2 printed at each
  *   row's end in the row's label tone. The strips keep the two schedules' regions apart where they
- * overlap.
+ *   overlap.
  * From 900 px the families sit side by side as small multiples: one y axis on (a),
  *   and a first grid column that gives (a) the width of its y axis, so that both frames take one
  *   pixel range (fig-extend.css). Below 900 px they stack, each with its own axes.
- *
- * No parameter, preset or seed. The data table lists the four Round 2 schedules at the 50 steps of
- * CAL.tables.schedules.
  */
 (function () {
   'use strict';
@@ -535,7 +531,6 @@
   var FRAC_MARGIN = { desktop: 50, phone: 46 };
 
   function by(name) { return TP.fmt.byName(name); }
-  function frac(v) { return by('sig3')(v); }
   /* html.tp-print is laid out as a 680-px viewport, the paper's column, so
      the families stack in print whatever the screen's width */
   function sideBySide() {
@@ -579,7 +574,7 @@
         }
       };
     });
-    /* the 50 evenly spaced steps of Round 2 that the markers and the data table use */
+    /* 50 evenly spaced steps of Round 2 used to place thinned curve markers */
     var sch = {};
     FAMILIES.forEach(function (f) {
       sch[f] = { ext: S.schedule(f, 'extension', o).rate, pit: S.schedule(f, 'pitfall', o).rate };
@@ -603,7 +598,7 @@
       var r = phone ? FRAC_MARGIN.phone : FRAC_MARGIN.desktop;
       /* a strip's bottom margin holds its tick labels and, on its own line under them, the axis
          title: at 34 px the title's line met the tick labels' in the phone layout, and below
-         390 px their glyphs overlapped (accessibility finding Z5) */
+         390 px their glyphs overlapped */
       return strip ? { t: 4, r: r, b: 44, l: l } : { t: 10, r: r, b: 10, l: l };
     };
   }
@@ -732,28 +727,6 @@
     ['a', 'aBelow', 'b', 'bBelow'].forEach(function (k) { P[k].update(); });
   }
 
-  function table(state) {
-    var f3 = by('fixed3');
-    var cols = [
-      { key: 't', label: 'Step / Round 1’s length', format: f3 },
-      { key: 'linExt', label: 'Linear, playbook’s extension', format: f3 },
-      { key: 'linPit', label: 'Linear, the pitfall', format: f3 },
-      { key: 'cosExt', label: 'Cosine, playbook’s extension', format: f3 },
-      { key: 'cosPit', label: 'Cosine, the pitfall', format: f3 }
-    ];
-    var iv = function (b) { return b.intervals.map(function (x) { return f3(x[0]) + ' to ' + f3(x[1]); }).join(', '); };
-    var L = state.families.linear.below, Cs = state.families.cosine.below;
-    return {
-      columns: cols,
-      rows: state.rows.map(function (r) { return { t: r.t, linExt: r.linExt, linPit: r.linPit, cosExt: r.cosExt, cosPit: r.cosPit }; }),
-      caption: 'Learning rate as a fraction of the base rate at 50 evenly spaced steps of Round 2, which is ' + by('sig3')(state.k) +
-        ' times as long as Round 1. Up to step 1 each pitfall equals its Round 1. Below half the base rate: linear extension ' +
-        iv(L.extension) + ' (' + frac(L.extension.fraction) + ' of Round 2), linear pitfall ' + iv(L.pitfall) + ' (' + frac(L.pitfall.fraction) +
-        '), cosine extension ' + iv(Cs.extension) + ' (' + frac(Cs.extension.fraction) + '), cosine pitfall ' + iv(Cs.pitfall) +
-        ' (' + frac(Cs.pitfall.fraction) + ').'
-    };
-  }
-
   function quantities(state) {
     var F = state.families;
     return {
@@ -788,7 +761,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

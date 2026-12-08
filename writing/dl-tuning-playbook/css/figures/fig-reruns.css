@@ -1,7 +1,7 @@
-/* fig-reruns.css: the layout of F7.1, reruns against repeated studies (series notes
-   ). One panel spans the text column at every width. The dock holds "Rerun" and "Repeat the
-   study" on one row and the run strip on a second; in the phone layout the two buttons share their
-   row at equal widths, so that the stuck dock stays two rows tall. */
+/* fig-reruns.css: layout for #fig-reruns (reruns against repeated studies).
+   One panel spans the text column at every width. The dock holds "Rerun" and "Repeat the study"
+   on one row and the run strip on a second; on narrow screens the two buttons share their row at
+   equal widths so the sticky dock stays two rows tall. */
 #fig-reruns .panel { flex: 1 1 auto; }
 #fig-reruns .fig-controls { flex-wrap: nowrap; }
 

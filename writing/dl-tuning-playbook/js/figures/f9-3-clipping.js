@@ -155,9 +155,8 @@
   p90Preset.key = 'p90';
   function halfPreset(seed) { return { threshold: seriesOf(seed).median }; }
   halfPreset.key = 'half';
-  /* a threshold that clips nearly all updates, at the seed's NEARLY_ALL quantile (the ledger's
-     fig-clipping:nearly-all:quantile), where the mean multiplier shows clipping as a smaller
-     learning rate (page 9's fidelity finding 15) */
+  /* a threshold that clips nearly all updates at the seed's NEARLY_ALL quantile, where the mean
+     multiplier shows clipping acting like a smaller learning rate */
   var NEARLY_ALL = CAL.quantities['nearly-all'].quantile;
   function nearlyAllPreset(seed) { return { threshold: seriesOf(seed).p01 }; }
   nearlyAllPreset.key = 'nearly-all';
@@ -285,7 +284,7 @@
     pb.update();
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout, quantities ---------- */
 
   function where(state) {
     var N = CL().steps;
@@ -296,35 +295,6 @@
   function readout(state) {
     return 'At a threshold of ' + fmt.lam(state.threshold) + ', ' + where(state) + ', clipping acts on ' + fmt.pct(state.clipped) +
       ' of updates, and the mean multiplier on the gradient is ' + fmt.mult(state.mult) + '.';
-  }
-
-  function table(state) {
-    var S = seriesOf(state.seed), M = CL(), rows = [];
-    var mark = function (lam, text) {
-      var st = M.stats(S.ser, lam);
-      rows.push({ t: lam, n: null, c: st.clipped, m: st.meanMult, note: text, order: lam });
-    };
-    S.bins.forEach(function (b) {
-      var st = M.stats(S.ser, b.x0);
-      rows.push({ t: b.x0, t1: b.x1, n: b.y, c: st.clipped, m: st.meanMult, note: '', order: b.x0 });
-    });
-    mark(S.median, 'the median norm');
-    mark(S.p90, 'the 90th percentile');
-    mark(state.threshold, 'the current threshold');
-    rows.sort(function (a, b) { return a.order - b.order; });
-    return {
-      columns: [
-        { key: 't', label: 'Threshold', format: fmt.lam },
-        { key: 'n', label: 'Steps with a norm from the threshold to the next row\'s bin edge', format: function (v) { return v == null ? '' : fmt.int(v); } },
-        { key: 'c', label: 'Fraction of updates clipped', format: fmt.pct },
-        { key: 'm', label: 'Mean multiplier on the gradient', format: fmt.mult },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: rows,
-      caption: 'The histogram of the ' + fmt.int(M.steps) + ' logged norms at seed ' + state.seed + ', one row per bin of ' +
-        fmt.int(M.BINS_PER_DECADE) + ' per decade, with the fraction of updates clipped and the mean multiplier at each bin\'s lower edge as the threshold, ' +
-        'and rows for the median norm, the 90th percentile and the current threshold of ' + fmt.lam(state.threshold)
-    };
   }
 
   function quantities(state) {
@@ -363,7 +333,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   }

@@ -95,7 +95,6 @@
   }
 
   var f2 = function (v) { return v == null ? '' : (Math.round(v * 100) / 100).toFixed(2); };
-  var pct = function (v) { return Math.round(v * 100) + '%'; };
 
   function readout(s) {
     var runs = s.reruns === 1 ? 'one run' : s.reruns + ' runs';
@@ -218,21 +217,6 @@
         });
       },
       readout: function (state) { return readout(state); },
-      table: function (state) {
-        var rows = [];
-        state.cand.forEach(function (d, i) { rows.push({ what: 'Candidate, run ' + (i + 1), value: d.value }); });
-        state.base.forEach(function (d, i) { rows.push({ what: 'Baseline, run ' + (i + 1), value: d.value }); });
-        rows.push({ what: 'Candidate, mean', value: state.candMean });
-        rows.push({ what: 'Baseline, mean', value: state.baseMean });
-        rows.push({ what: 'Observed gap', value: state.gap });
-        rows.push({ what: 'Standard error of the gap, σ√(2/N)', value: state.se });
-        rows.push({ what: 'Share of noise-only gaps below the observed gap', value: null, text: pct(state.share) });
-        return {
-          columns: [{ key: 'what', label: 'Quantity' }, { key: 'value', label: 'Points', format: f2 }, { key: 'text', label: 'Share' }],
-          rows: rows,
-          caption: 'Runs and summaries at N = ' + state.reruns + ', σ = ' + f2(state.noise) + ', true gain ' + f2(state.gain) + ', seed ' + state.seed + '.'
-        };
-      },
       quantities: function (state) { return quantities(state); }
     });
   }

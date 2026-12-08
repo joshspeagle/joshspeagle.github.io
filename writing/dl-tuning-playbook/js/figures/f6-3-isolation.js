@@ -350,8 +350,8 @@
 
   /* ============================== the model ============================== */
 
-  /* Panel (b)'s error axis, CAL.domains.b.y. The calibration sets its lower bound one 0.05 step
-     below the lowest error, so that the names have room under the curve (work-order exception 4). */
+  /* Panel (b)'s error axis, CAL.domains.b.y, sets its lower bound one 0.05 step
+     below the lowest error so that the labels have room under the curve. */
   function errorDomain() { return CAL.domains.b.y; }
 
   function I() { return TP.isolation; }
@@ -450,9 +450,8 @@
   var X_TITLE_PHONE = 'weight decay (scientific)';
   var Y_TITLE = 'learning rate, the nuisance hyperparameter';
   /* (b)'s x title is centred under the frame, so it fits while its width is at most the frame's
-     plus twice the narrower side margin. In the phone layout below about 375 px, or under the
-     text-spacing overrides at 390 px, the full title does not, and its phone form stands
-     (accessibility finding Z4). The width is measured at the rendered size. */
+     plus twice the narrower side margin. In narrow phone layouts below about 375 px or enlarged
+     text spacing at 390 px, the short mobile form stands. Width is measured at the rendered size. */
   function xTitle(p) {
     if (!p.phone) return X_TITLE;
     var room = p.width + 2 * Math.min(p.margin.l, p.margin.r);
@@ -653,7 +652,7 @@
     settleLabels();
   }
 
-  /* ---------- readout, table, quantities ---------- */
+  /* ---------- readout, quantities ---------- */
 
   function valuesOf(state, ctx) {
     if (ctx && ctx.values) return ctx.values;
@@ -669,31 +668,6 @@
     var head = 'The slice from weight decay ' + fmt.exp(q.lo) + ' to ' + fmt.exp(q.hi) + ' holds ' + fmt.int(q.n) + (q.n === 1 ? ' trial' : ' trials');
     if (!q.best) return head + ', none of them feasible, so the isolation curve breaks there.';
     return head + ', and its best, at learning rate ' + fmt.exp(pow10(q.best.u)) + ', has error ' + fmt.err(q.best.y) + '.';
-  }
-
-  function table(state, ctx) {
-    var v = valuesOf(state, ctx), M = measure(v).M, bestOf = {};
-    M.buckets.forEach(function (b) { if (b.best) bestOf[b.best.i] = true; });
-    var rows = M.trials.slice().sort(function (a, b) { return a.v - b.v || a.i - b.i; }).map(function (t) {
-      var k = I().bucketIndex(t.v, M.B), notes = [];
-      if (bestOf[t.i]) notes.push('best in its bucket, on the isolation curve');
-      if (k === M.k) notes.push('in the slice');
-      if (M.slice.best && M.slice.best.i === t.i) notes.push('ringed');
-      return { i: t.i, lr: pow10(t.u), wd: pow10(t.v), y: t.feasible ? fmt.err(t.y) : 'diverged', k: k + 1, note: notes.join('; ') };
-    });
-    return {
-      columns: [
-        { key: 'i', label: 'Trial', format: fmt.int },
-        { key: 'lr', label: 'Learning rate', format: fmt.exp },
-        { key: 'wd', label: 'Weight decay', format: fmt.exp },
-        { key: 'y', label: 'Validation error' },
-        { key: 'k', label: 'Bucket', format: fmt.int },
-        { key: 'note', label: 'Marked' }
-      ],
-      rows: rows,
-      caption: 'The ' + fmt.int(M.trials.length) + ' trials of the study at seed ' + M.seed + ', in order of weight decay, each with its bucket of ' +
-        M.B + ' (the slice is bucket ' + (M.k + 1) + ', from ' + rangeText(M.k, M.B) + ')'
-    };
   }
 
   function quantities(state, ctx) {
@@ -744,7 +718,6 @@
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities,
       constrain: constrain
     });

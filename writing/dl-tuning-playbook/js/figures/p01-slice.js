@@ -10,8 +10,7 @@
  * The rankings cross at x = -2.7125 (about 1.9e-3). The page's prose and tour quote these numbers.
  *
  * Parameters: lr (the fixed learning rate, a handle on the axis, log scale, snapped to 0.05 decade)
- * and fair (a checkbox, "each at its best", which marks each curve's minimum). No seed, no presets:
- * the guided tour sets values through data-params.
+ * and fair (a checkbox, "Each at its own best", which marks each curve's minimum).
  */
 (function () {
   'use strict';
@@ -62,8 +61,9 @@
     });
     /* the fixed learning rate and what each model scores there */
     C.level(p, 'x', s.lr, { role: 'reader', text: fmtLr(s.lr), line: true, series: 'fixed', key: 'fixed' });
+    function clampY(v) { return Math.min(Math.max(v, 0.185), YHI - 0.005); }
     MODELS.forEach(function (m, i) {
-      C.markers(p, [{ key: 'at-' + m.id, x: s.x, y: s.at[i] }], X, function (r) { return r.y; },
+      C.markers(p, [{ key: 'at-' + m.id, x: s.x, y: clampY(s.at[i]) }], X, function (r) { return r.y; },
         { role: m.role, series: m.id, fill: 'open', size: 7 });
     });
     var items = MODELS.map(function (m, i) {
@@ -79,7 +79,7 @@
       });
     } else {
       MODELS.forEach(function (m, i) {
-        C.level(p, 'y', s.at[i], { role: m.role, text: f3(s.at[i]), series: 'at-' + m.id, key: 'lvl-' + m.id });
+        C.level(p, 'y', clampY(s.at[i]), { role: m.role, text: f3(s.at[i]), series: 'at-' + m.id, key: 'lvl-' + m.id });
       });
     }
     C.handle(p, {
@@ -115,24 +115,10 @@
 
   function readout(s) {
     var a = s.at[0], b = s.at[1];
-    var lead = a < b ? 'four layers look better' : a > b ? 'six layers look better' : 'the two tie';
-    var t = 'At a fixed learning rate of ' + fmtLr(s.lr) + ', four layers score ' + f3(a) + ' and six layers ' + f3(b) + ', so ' + lead + '.';
-    if (s.fair) t += ' Each at its own best, six layers reach 0.235 and four layers 0.250.';
+    var lead = a < b ? '4 layers look better' : a > b ? '6 layers look better' : 'the two tie';
+    var t = 'At a fixed learning rate of ' + fmtLr(s.lr) + ', 4 layers score ' + f3(a) + ' and 6 layers ' + f3(b) + ', so ' + lead + '.';
+    if (s.fair) t += ' Each at its own best, 6 layers reach 0.235 and 4 layers 0.250.';
     return t;
-  }
-
-  function table(s) {
-    var rows = [];
-    for (var e = XLO; e <= XHI; e += 0.5) rows.push({ lr: Math.pow(10, e), a: loss(MODELS[0], e), b: loss(MODELS[1], e) });
-    return {
-      columns: [
-        { key: 'lr', label: 'Learning rate', format: fmtLr },
-        { key: 'a', label: 'Validation error, 4 layers', format: f3 },
-        { key: 'b', label: 'Validation error, 6 layers', format: f3 }
-      ],
-      rows: rows,
-      caption: 'The two toy curves every half decade. Four layers are lowest at 3.2 × 10⁻³ (0.250), six layers at 5 × 10⁻⁴ (0.235).'
-    };
   }
 
   function quantities(s) {
@@ -147,12 +133,11 @@
       params: {
         lr: { type: 'number', default: DEFAULT_LR, domain: [SNAP[0], SNAP[SNAP.length - 1]], snap: SNAP, scale: 'log',
           change: 'transition', ghost: false, label: 'Fixed learning rate', control: 'handle', handle: 'a', format: fmtLr },
-        fair: { type: 'bool', default: false, change: 'cut', label: 'Also show each model at its own best learning rate', control: 'check', dock: false }
+        fair: { type: 'bool', default: false, change: 'cut', label: 'Each at its own best', control: 'check', dock: false }
       },
       apply: apply,
       draw: draw,
       readout: readout,
-      table: table,
       quantities: quantities
     });
   });
