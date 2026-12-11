@@ -38,11 +38,15 @@ Check the cache dates reported by `propose_updates.py`. If `publications_data.js
   ```
   If any newly fetched papers lack `categoryProbabilities`, classify them using `scripts/llm_categorization_rubric.md`, write the probabilities back to `publications_data.json`, and re-run `update_publications_unified.py --skip-fetch` so `researchArea` is derived.
 
+  **Order matters:** `--skip-fetch` skips only the paper fetch; post-processing still pulls Scholar and ADS metrics (about 6 minutes). Finish both the categorization and the ADS library push (`curate_ads_libraries.py --apply-cache --push-ads`, after sign-off) before running it, so one pass applies both `researchArea` and `authorshipCategory`.
+
 - **Software (`assets/data/software_data.json`):**
   ```bash
   cd scripts && python fetch_software.py --propose-unclassified
   ```
   If `fetch_software.py` reports unclassified non-fork repositories on GitHub, draft their `sections.software.curation` entries (suggested `group`, 1-sentence `blurb`, and `pypi` package name if published on PyPI) to include in the proposal digest.
+
+  **Check for renames first:** if the same run also reports a curated repo as "no longer public," the new repo may be that one renamed. GitHub redirects old names, so `gh api repos/joshspeagle/<old-name> --jq .full_name` shows the current name. For a rename, replace the old curation key with the new name (carrying over `group`, `pypi`, `paper`, and `featured`/`showcase` references) instead of adding a second entry.
 
 ### 3. Bidirectional Sync with `<CV_DIR>` (`scripts/sync_cv.py`)
 - Run the bidirectional CV synchronization check (and update/export when approved; set `$CV_DIR` or pass `--cv-dir <path>` to target an external CV folder):
