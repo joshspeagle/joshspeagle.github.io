@@ -1,6 +1,6 @@
 {
   "site": {
-    "lastUpdated": "2026-11-23",
+    "lastUpdated": "2026-12-10",
     "jobTitle": "Assistant Professor of Astrostatistics",
     "affiliation": {
       "name": "University of Toronto",
@@ -1804,6 +1804,14 @@
           "name": "Invited Talks",
           "talks": [
             {
+              "title": "Context is Everything with AI",
+              "event": "GaSSE 2027 Workshop",
+              "location": "Virtual",
+              "date": "Mar 2027",
+              "year": 2027,
+              "type": "Invited Talk"
+            },
+            {
               "title": "Omnimodal Search over Astronomical Data",
               "event": "Fields Institute: Foundation Models for Cosmology and Particle Physics",
               "location": "Toronto, ON",
@@ -1945,6 +1953,14 @@
           "id": "colloquia",
           "name": "Colloquia & Seminars",
           "talks": [
+            {
+              "title": "Context is Everything in AI",
+              "event": "New Mexico State University: Astronomy Colloquium",
+              "location": "Las Cruces, NM",
+              "date": "Mar 2027",
+              "year": 2027,
+              "type": "Colloquium"
+            },
             {
               "title": "A Deep Dive into Data-Driven Astrophysics",
               "event": "University of Arizona: TAP Computation & Data Initiative Colloquium",
@@ -3576,6 +3592,11 @@
           "paper": "https://ui.adsabs.harvard.edu/abs/2025arXiv250302227S",
           "blurb": "Stellar properties, distances & extinctions via brute-force Bayesian inference"
         },
+        "SPYRES": {
+          "group": "stellar",
+          "docs": "https://joshspeagle.com/SPYRES/",
+          "blurb": "End-to-end differentiable stellar modeling across Rust, Python & JAX"
+        },
         "aparture": {
           "group": "literature",
           "docs": "https://joshspeagle.com/aparture/",
@@ -3664,11 +3685,6 @@
           "group": "scratch",
           "pypi": "arxivy",
           "blurb": "Helping keep up with the arXiv"
-        },
-        "FlexMESA": {
-          "group": "stellar",
-          "docs": "https://joshspeagle.com/FlexMESA/",
-          "blurb": "Safe Rust + Python/JAX port of MESA for stellar evolution"
         },
         "lazy-tfm": {
           "group": "inference",
