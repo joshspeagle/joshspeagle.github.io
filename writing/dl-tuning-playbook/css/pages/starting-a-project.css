@@ -1,0 +1,35 @@
+/* Page 2, starting a new project: the model-family sketch, two computed charts, and plain tables.
+   Colours come from shared semantic tokens so both themes work. */
+
+/* ---------- the family of models (fig-arch-family) ---------- */
+.sp-family { display: flex; justify-content: center; }
+.sp-family svg { width: 100%; max-width: 440px; height: auto; display: block; overflow: visible; }
+.sp-family text { font-family: var(--font); font-size: 15px; fill: var(--ink-2); }
+.sp-layer { fill: var(--surface-2); stroke: var(--context); stroke-width: 1.2; }
+.sp-layer-on { fill: var(--model); stroke: var(--model); stroke-width: 1.2; }
+
+/* ---------- the computed charts (fig-tiny-batch, fig-checkpoint) ---------- */
+.sp-stage svg { display: block; overflow: visible; }
+.sp-stage text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sp-grid { stroke: var(--grid); }
+.sp-ref { stroke: var(--context); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.sp-main, .sp-bad, .sp-run { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.sp-main { stroke: var(--model); }
+.sp-bad { stroke: var(--data); }
+.sp-run { stroke: var(--context); stroke-width: 2; }
+.sp-eval { fill: var(--context); }
+.sp-best { fill: var(--model); }
+.sp-last { fill: var(--third); }
+.sp-faint { opacity: 0.4; }
+.sp-stage .sp-t-main, .sp-family .sp-t-main { fill: var(--model-label); font-weight: 600; }
+.sp-stage .sp-t-bad { fill: var(--data-label); font-weight: 600; }
+.sp-stage .sp-t-last { fill: var(--third-label); font-weight: 600; }
+.sp-controls { margin-top: 10px; }
+
+/* ---------- plain tables ---------- */
+.sp-table { overflow-x: auto; position: relative; margin: 1.2rem 0 1.5rem; }
+.sp-table table { width: 100%; line-height: 1.5; }
+.sp-table th { vertical-align: bottom; }
+.sp-log table { min-width: 40rem; }
+.sp-log td:first-child { white-space: nowrap; }
+.sp-log code { font-size: 0.85em; }

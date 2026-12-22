@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Choosing the batch size · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="How to choose a batch size for training neural networks. Covers timing a few steps to find what your GPU can handle, why larger batches need fewer steps, and why the learning rate and training length have to change with the batch size.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/batch-size.css">
+</head>
+<body data-page="pages/batch-size.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 3 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Part 3 of 9 &middot; Before the loop</div>
+      <h1>Choosing the batch size</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#choosing-the-batch-size" target="_blank" rel="noopener">Playbook &middot; Choosing the batch size ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=s_batch&amp;post=3">Time a few steps</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_bottle&amp;post=3">Throughput doubles?</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_ready&amp;post=3">Keep the batch size</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=3">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Pick the batch size that trains fastest on your hardware, which is usually close to where the number of examples you process per second stops going up. If you change it later, plan on retuning the learning rate, the regularization, and the number of steps.</p>
+    </aside>
+
+    <p class="lede">
+      Suppose you have a training script that works and you'd like it to run faster, so you raise the batch size from 64 to 2,048. The run does finish sooner, but the validation accuracy is worse, and it's tempting to conclude that large batches just don't generalize as well. Usually the explanation is simpler, because the script still trains for the same number of epochs with the same learning rate, and both of those were chosen for a batch size of 64.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="controls">
+        <h2>What the batch size controls</h2>
+        <p data-src="189-212">The Playbook's advice is to treat the batch size as a way of <dfn data-concept="batch-for-speed">controlling how fast you train</dfn>, and to leave it out of the list of things you tune to improve the validation score <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>. The reasoning is that any batch size should be able to reach about the same final performance, as long as the other hyperparameters have been tuned for it and it's allowed to train for enough steps.</p>
+        <p data-src="2014-2026">Most of the evidence for this comes from <cite data-ref="shallue2018">Shallue et al. (2019) <span class="cit-num"><a href="#ref-shallue2018">[5]</a></span></cite>, who trained a range of models on several datasets and retuned the optimizer separately for every batch size. Once they had done that, they found no evidence that larger batches gave worse results on held-out data. This is a statement about the problems they tested and there could be exceptions, but it's a good default to work from.</p>
+        <p data-src="197-205">Training speed matters more than it might seem, because almost everything else in tuning depends on how many experiments you can run. If each run takes half as long, you can try twice as many configurations in the same week. So the question for the rest of this post is which batch size gets us to a given level of performance in the least time. We can write that time as</p>
+        <p>$$\text{training time} \;=\; \text{time per step} \,\times\, \text{number of steps},$$</p>
+        <p>and a larger batch affects both of them. Each step has more work to do, so it may take longer, and each step is also based on more data, so we may need fewer of them.</p>
+      </section>
+
+      <section class="prose" id="feasible">
+        <h2>Timing a few steps</h2>
+        <p data-src="214-232">The time per step is easy to measure. The Playbook suggests running your training script for a small number of steps at batch sizes of 8, 16, 32, and so on, <dfn data-concept="doubling-procedure">doubling each time</dfn> until you run out of memory. This tells you which batch sizes fit, which is hard to work out on paper, and it also lets you record the <dfn data-concept="throughput">throughput</dfn>, or the number of examples processed per second. I'd leave the first few steps out of the timing, since they often include compilation and other one-time setup.</p>
+        <p data-src="234-241">A GPU does its work in parallel, and a small batch leaves much of it idle. Doubling the batch then fills in some of the idle capacity, so the step takes about <dfn data-concept="time-per-step">the same amount of time</dfn> and the throughput doubles. Once the GPU is busy all the time, a batch that's twice as big takes twice as long, and the throughput stops going up. The blue curve in <a href="#fig-doubling" class="figref">Figure 1</a> shows what this looks like for a made-up GPU that fills up at a batch size of around 512.</p>
+
+        <figure class="fig l-text is-live" id="fig-doubling" role="group" aria-labelledby="fig-doubling-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 1</span>
+            <span class="fig-title" id="fig-doubling-title">Throughput doubles until something fills up</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): On the toy GPU, throughput doubles with the batch size up to 256, grows by 1.7 times from 256 to 512 and 1.2 times from 512 to 1,024, and then stays at about 5,100 examples per second. With a slow data loader it stays at 2,000 examples per second from a batch size of 256 onward.</p></noscript>
+          <p class="fig-caption">Throughput at each batch size on a toy GPU, where the small blue numbers are the gain from the last doubling. The orange points are the same GPU with a data loader that can only deliver so many examples per second.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>The time per step is $0.1\,\big(1 + (B/512)^4\big)^{1/4}$ seconds for a batch of size $B$, which is flat at first and then grows in proportion to $B$. The throughput is $B$ divided by this time. The numbers are arbitrary, and your own GPU will fill up somewhere else.</p>
+          </details>
+        </figure>
+
+        <p data-src="246-250">There's nothing to gain from going past the point where the curve flattens, even if larger batches fit in memory. In the figure, going from 512 to 1,024 still adds a bit less than 20%, and going from 1,024 to 2,048 adds almost nothing, so 1,024 is the largest batch size worth considering. Real timings are a bit noisy, and I'd ignore any gain of less than about 10% (my own threshold, which isn't from the Playbook).</p>
+        <p data-src="242-245">The orange points show a different situation. Here the throughput stops growing much earlier, because the GPU spends part of each step waiting for the next batch to be loaded. The Playbook calls this a <dfn data-concept="bottleneck">bottleneck</dfn> and suggests looking into it before you go any further, since a larger batch can't help until it's fixed. A quick way to check is to load a single batch, keep it in memory, and train on it over and over. If the throughput goes up a lot, the problem is in the data loading, and <a href="pipeline-practice.html#pipeline">Workshop&nbsp;B</a> goes through how to fix it. If nothing changes, the GPU itself is probably full, or the time is going into evaluation or into synchronizing several machines.</p>
+        <p data-src="251-256">You might also wonder about <dfn data-concept="gradient-accumulation">gradient accumulation</dfn>, where we average the gradients from several small batches before updating the weights. This gives essentially the same update as one large batch (except in models with batch norm, which rescales each layer using averages over the batch), but the small batches are still processed one after another, so the throughput doesn't improve. The Playbook generally advises against it for this reason.<span class="sidenote">Large language models are a common exception, because the batch size that people want for optimization can be larger than what fits in memory even across many GPUs.</span> It's also worth repeating the timing whenever you change the model or the optimizer, because both affect how much memory and time a step needs.</p>
+      </section>
+
+      <section class="prose" id="scaling">
+        <h2>Why larger batches need fewer steps</h2>
+        <p>Next, we need to know how the number of steps changes. Ideally, we'd compute the gradient on the entire training set before every update. A batch gives us an estimate of that gradient from a handful of examples, and a different batch would've given us a somewhat different answer. <a href="#fig-noise" class="figref">Figure 2</a> shows how much these estimates vary at three batch sizes.</p>
+
+        <figure class="schematic" id="fig-noise" role="group" aria-labelledby="fig-noise-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 2</span>
+            <span class="fig-title" id="fig-noise-title">Larger batches give steadier gradients</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Forty gradient estimates scatter widely around the full gradient at a batch size of 16. The scatter is half as wide at 64 and half as wide again at 256.</p></noscript>
+          <p class="fig-caption">The thick arrow is the gradient over the whole training set, and each blue dot is the estimate from one random batch. Every panel uses four times as many examples as the one before, which cuts the spread in half.</p>
+        </figure>
+
+        <p>With a small batch, a lot of each step is noise. We have to use a small learning rate so that the noise averages out over many steps, and this makes progress slow. Doubling the batch does some of that averaging for us, so we can take steps that are about twice as large and need only half as many. This is called <dfn data-concept="perfect-scaling">perfect scaling</dfn>. Once the batch is big enough that its gradient is already close to the full one, though, there isn't much noise left to remove. The size of a step is then limited by the shape of the loss surface (<a href="training-instabilities.html#mechanism">Part&nbsp;7</a> explains why), and extra examples barely change the number of steps we need.</p>
+        <p>To see this happen, we can use a toy problem that's simple enough to solve exactly. It has 200 weights, a quadratic loss, and some noise in the gradients. For each batch size, we find the learning rate that reaches a fixed target loss in the fewest steps and plot how many steps that took.</p>
+
+        <figure class="schematic l-text" id="fig-steps" role="group" aria-labelledby="fig-steps-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 3</span>
+            <span class="fig-title" id="fig-steps-title">The number of steps falls and then levels off</span>
+            <span class="chip toy">Toy model</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): The toy needs about 1,260 steps at a batch size of 32, 650 at 64, 350 at 128, 200 at 256, 140 at 512, 110 at 1,024, 95 at 2,048 and 88 at 4,096.</p></noscript>
+          <p class="fig-caption">Steps needed to reach a fixed training loss on the toy problem, using the best learning rate for each batch size. The dotted line shows perfect scaling, where every doubling cuts the number of steps in half.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>The loss is $\tfrac{1}{2}\sum_i h_i w_i^2$ with 200 weights, curvatures $h_i = 1/i$, and every weight starting at 1. Each example's gradient has noise with variance $4/i$ in direction $i$, so a batch of size $B$ has variance $4/(iB)$. We use plain SGD with a constant learning rate, for which the expected loss after any number of steps can be written down exactly, and the target is a loss of 0.05. Every computed figure below uses this same problem along with the GPU from <a href="#fig-doubling" class="figref">Figure 1</a>.</p>
+          </details>
+        </figure>
+
+        <p data-src="276-291">Real networks behave in much the same way. <cite data-ref="shallue2018">Shallue et al. <span class="cit-num"><a href="#ref-shallue2018">[5]</a></span></cite> found this pattern for every model and dataset they tried, with the number of steps halving at first, then falling more slowly, and finally not changing at all. <cite data-ref="mccandlish2018">McCandlish et al. (2018) <span class="cit-num"><a href="#ref-mccandlish2018">[4]</a></span></cite> describe the whole curve with a simple formula,</p>
+        <p>$$\text{steps needed} \;=\; S_{\min}\left(1 + \frac{B_{\text{crit}}}{B}\right),$$</p>
+        <p>where $S_{\min}$ is the number of steps we'd need with no noise at all and $B_{\text{crit}}$ is the <dfn data-concept="critical-batch-size">critical batch size</dfn>. When $B$ is much smaller than $B_{\text{crit}}$, the second term is the big one and doubling $B$ halves the number of steps. When $B$ is much larger, the second term disappears and we're left with $S_{\min}$ no matter what we do. The curve bends in between, and at $B = B_{\text{crit}}$ we need twice the minimum number of steps.<span class="sidenote">The Playbook uses "critical batch size" for the point where perfect scaling ends, which comes a bit earlier on the same curve.</span></p>
+        <p data-src="289-291">The Playbook calls predicting the bend an open problem, so you usually have to find it by experiment, although McCandlish et al. showed that a measurement of the gradient noise can predict it to within about a factor of 10. It depends on the dataset, the model, and the optimizer, and it also moves during training. They found that it can grow by a factor of 10 or more over a run, which they expect because the gradient shrinks as the loss goes down while the noise stays about the same.</p>
+      </section>
+
+      <section class="prose" id="training-time">
+        <h2>Putting the two together</h2>
+        <p data-src="260-275">Now we can combine the number of steps from the toy problem with the time per step from the toy GPU. In <a href="#fig-race" class="figref">Figure 4</a>, five batch sizes start training at the same moment and head for the same target loss. The length of a hop tells you how much of the way each run gets in 10 steps, and the time it takes to make one tells you how long those 10 steps took.</p>
+
+        <figure class="fig l-wide is-live" id="fig-race" role="group" aria-labelledby="fig-race-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 4</span>
+            <span class="fig-title" id="fig-race-title">Racing five batch sizes to the same loss</span>
+            <span class="chip toy">Toy model</span>
+          </figcaption>
+          <div class="race-stage"></div>
+          <div class="player"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Batch size 512 reaches the target first, after about 16 seconds of simulated training. It is followed by 256 at 21 seconds, 1,024 at 22 seconds, 128 at 35 seconds, and 2,048 at 38 seconds.</p></noscript>
+          <p class="fig-caption">Each lane is one training run, and each hop is 10 steps. The number of steps comes from <a href="#fig-steps" class="figref">Figure 3</a> and the time per step from the blue curve in <a href="#fig-doubling" class="figref">Figure 1</a>. The times on the right are in seconds of simulated training, and the playback runs 1.5 times faster than that.</p>
+        </figure>
+
+        <p>The runs at 128, 256, and 512 hop at almost the same rhythm, because the GPU still has room to spare and a larger batch costs hardly any extra time. The hops get longer as the batch grows, so the larger batches pull ahead. At 1,024 and 2,048 the hops are longer again, but now each one takes about two and four times as long as before. The GPU is full, so all of the extra examples have to wait their turn, and they aren't removing enough noise to make up for it. The largest batch takes the fewest steps of all and still comes in last. The Playbook's rule is to use the largest batch that still reduces the number of steps, as long as the time per step stays about the same, which stops being true once the GPU is full.</p>
+        <p data-src="282-306">How much this matters depends on where the bend in <a href="#fig-steps" class="figref">Figure 3</a> is compared to the point where your GPU fills up. In the race, the number of steps had already started to level off by the time the GPU was full. <a href="#fig-time" class="figref">Figure 5</a> compares this with a second version of the problem that has more noise in its gradients, so that larger batches stay useful for longer. It starts out with ten times as much, and you can change that with the slider.</p>
+
+        <figure class="fig l-text is-live" id="fig-time" role="group" aria-labelledby="fig-time-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 5</span>
+            <span class="fig-title" id="fig-time-title">The fastest batch size depends on the noise and on the GPU</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): For the problem in the race, training is fastest at a batch size of about 512 and takes more than twice as long at 2,048. With ten times as much gradient noise, training is fastest near 1,024, and both 512 and 2,048 are within about 11% of that.</p></noscript>
+          <p class="fig-caption">Training time at each batch size, divided by the time at the best one. Blue is the problem from the race, and orange is the same problem with noisier gradients. Both use the same toy GPU, which fills up at around 512.</p>
+        </figure>
+
+        <p>With ten times the noise, 512, 1,024, and 2,048 all take about the same amount of time. Past the point where the GPU is full, doubling the batch doubles the time per step and cuts the number of steps nearly in half, so the two cancel out. As long as the gradients are at least this noisy, the best batch size ends up close to where the throughput levels off, and this is why timing a few steps gets you most of the answer. If your gradients are much cleaner than that, extra examples stop helping before the GPU is full, and the best batch size is smaller.</p>
+        <p data-src="301-306">The Playbook's rule of thumb is that, if you don't want to run any experiments, you should <dfn data-concept="training-time">use the largest batch size your hardware supports</dfn>. It works because the largest batch that fits is often still in the part of the curve where more examples help. I'd read "supports" as the largest batch size that still improves the throughput, which follows from the Playbook's own advice on timing. If two batch sizes are close, I'd go with the smaller one, since it uses less memory and is less likely to be past the bend.</p>
+      </section>
+
+      <section class="prose" id="budgets">
+        <h2>When only the batch size changes</h2>
+        <p>So far, we've given every batch size its own learning rate and as many steps as it needs, but the script from the beginning of this post does neither. An epoch is one pass through the training set, so if the batch is 32 times larger, each epoch has 32 times fewer steps. A script that trains for a fixed number of epochs therefore makes far fewer updates than it used to, and it makes them with a learning rate that was chosen for much noisier gradients.</p>
+
+        <figure class="fig l-text is-live" id="fig-accident" role="group" aria-labelledby="fig-accident-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 6</span>
+            <span class="fig-title" id="fig-accident-title">A larger batch needs a new learning rate and enough steps</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): A batch size of 64 reaches a loss of 0.05 after about 650 steps. At 2,048, the same number of epochs is only 20 steps and the loss stops at 1.0. Retuning the learning rate brings it to 0.39, and also training for 95 steps brings it to 0.05.</p></noscript>
+          <p class="fig-caption">Training loss on the toy problem. The large batch sees almost exactly as many examples as the small one in its first 20 steps, and the dotted part is what happens if we keep going. The dashed line is the loss that the small batch reaches.</p>
+        </figure>
+
+        <p>In <a href="#fig-accident" class="figref">Figure 6</a>, changing only the batch size leaves the loss far above where it was. If you raise the learning rate, part of the difference goes away, but no learning rate gets there in 20 steps. The rest only comes back if we also let it train for longer. With a learning rate of about 1.8, the large batch then reaches the same loss as the small one in about seven times fewer steps. The toy is built so that this has to work, so it can't tell us anything about generalization, but the same thing has been seen in real networks. <cite data-ref="hoffer2017">Hoffer et al. (2017) <span class="cit-num"><a href="#ref-hoffer2017">[3]</a></span></cite> traced the drop in accuracy with large batches mostly to the smaller number of updates, and they were able to close the gap by training for as many updates as before, adjusting the learning rate, and computing the batch norm statistics on smaller groups of examples.</p>
+        <p data-src="292-300">The same issue comes up when you compare two batch sizes on purpose. If you give both of them the same number of epochs (<dfn data-concept="epoch-step-budgets">an epoch budget</dfn>), the larger one can only keep up while scaling is perfect, so it'll look bad even in cases where it would've finished sooner. If you give both of them the same number of steps (a step budget), the larger one sees more data and has the advantage. For choosing the fastest batch size, I'd compare how long each one takes to reach the same validation score.</p>
+      </section>
+
+      <section class="prose">
+        <h3 id="resources">What a larger batch costs</h3>
+        <p data-src="310-356">If you're using the same GPU either way, the fastest batch size is usually also the cheapest one, because you pay for the time that the GPU is running. This changes once a larger batch means more hardware. If you double the number of GPUs along with the batch size and the number of steps halves, you finish in half the time and use the same number of GPU-hours. If the number of steps falls by less than half, you're paying extra to finish sooner, and this gets worse the further you go past the bend.</p>
+        <p data-src="318-331">There can also be a one-time cost. Going from one GPU to several machines means buying or renting more hardware and rewriting part of the training pipeline, and it's an easy place to introduce bugs. The Playbook suggests that it may be better to wait until the project has matured before paying for that. It also points out that faster training is most useful early on, when you have a lot of experiments left to run, so you have to weigh one against the other.</p>
+      </section>
+
+      <section class="prose" id="retuning">
+        <h2>Retuning after a change</h2>
+        <p data-src="358-373">The best values of most hyperparameters depend on the batch size. According to the Playbook, the ones that depend on it most are the optimizer settings, such as the learning rate and momentum, and the regularization. This means that a new batch size typically requires <dfn data-concept="retuning">going back and tuning again</dfn>, which is a good reason to settle on one at the start of a project.</p>
+        <p>The learning rate is the clearest example. The less noise there is in the gradient, the larger the steps we can take, so the best learning rate goes up with the batch size. It can't go up forever, because at some point the steps are too large for the loss surface and training becomes unstable.</p>
+
+        <figure class="schematic l-text" id="fig-retune" role="group" aria-labelledby="fig-retune-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 7</span>
+            <span class="fig-title" id="fig-retune-title">The best learning rate rises and then levels off too</span>
+            <span class="chip toy">Toy model</span>
+          </figcaption>
+          <div class="bs-plot"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): In the toy, the best learning rate is 0.20 at a batch size of 32, 0.38 at 64, 0.69 at 128, 1.13 at 256, 1.47 at 512 and 1.85 at 4,096. Training is unstable above 2.</p></noscript>
+          <p class="fig-caption">The learning rate that reaches the target in the fewest steps, for the same runs as in <a href="#fig-steps" class="figref">Figure 3</a>. The dotted line doubles the learning rate whenever the batch size doubles. Training is unstable above a learning rate of 2 in this toy.</p>
+        </figure>
+
+        <p>A common shortcut for SGD is to multiply the learning rate by the same factor as the batch size. This is the dotted line in <a href="#fig-retune" class="figref">Figure 7</a>, and it works well until the curve bends. <cite data-ref="goyal2017">Goyal et al. (2017) <span class="cit-num"><a href="#ref-goyal2017">[2]</a></span></cite> used it, along with warmup, to train ResNets on ImageNet with batches of up to about 8,000 images before the accuracy started to drop. For Adam, <cite data-ref="mccandlish2018">McCandlish et al. <span class="cit-num"><a href="#ref-mccandlish2018">[4]</a></span></cite> found that the best learning rate grows somewhere between the square root of the batch size and the batch size itself at first, and then levels off. <cite data-ref="shallue2018">Shallue et al. <span class="cit-num"><a href="#ref-shallue2018">[5]</a></span></cite> found that neither rule held consistently across their problems. I'd use these rules to decide where to center a new learning-rate search, and I'd still run the search.</p>
+        <p data-src="2019-2024">Regularization can need a second look as well. The noise in small batches sometimes has a mild regularizing effect of its own, so when you move to a larger batch you may need stronger regularization to make up for it. Shallue et al. found that label smoothing helped at large batch sizes for a ResNet-50 on ImageNet, while a larger L2 penalty wasn't enough to stop the overfitting. And if your model uses batch norm, the batch size also affects the statistics that it computes, so it's best to choose the number of examples used for those separately, as described in <a href="pipeline-practice.html#batchnorm">Workshop&nbsp;B</a>.</p>
+      </section>
+
+      <section class="prose" id="in-practice">
+        <h2>Working through an example</h2>
+        <p>Suppose we're training an image classifier on a single GPU. The script we started from uses a batch size of 64 and trains for 90 epochs, and we'd like to choose a batch size before we start tuning anything else. (The numbers here are made up.)</p>
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Images per second against batch size. It rises up to 128 and is then flat until 1,024, which runs out of memory."><path class="ax" d="M8 8V112H228"/><path class="ln" d="M20 101 L50 83 L80 67 L110 56 L140 56 L170 56"/><circle class="pt" cx="20" cy="101" r="4"/><circle class="pt" cx="50" cy="83" r="4"/><circle class="pt" cx="80" cy="67" r="4"/><circle class="pt" cx="110" cy="56" r="4"/><circle class="pt" cx="140" cy="56" r="4"/><circle class="pt" cx="170" cy="56" r="4"/><path class="bad" d="M196 92l8 8m0-8l-8 8"/><text class="t-bad" x="228" y="82" text-anchor="end">no memory</text><text class="t-ln" x="170" y="36" text-anchor="end">stuck at 900</text><text x="118" y="129" text-anchor="middle">batch size</text></svg><h3>How fast can we go?</h3>
+            <p>We time 50 steps at each batch size, starting from 16 and <a href="#feasible">doubling</a> until we run out of memory at 1,024. The throughput climbs to 900 images per second at a batch size of 128 and then stays there for 256 and 512. This could mean that the GPU is full, but 128 seems early for a model that leaves most of the memory empty at that size.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Images per second against batch size with a cached batch. It keeps rising to 3,500 while the original run stays at 900."><path class="ax" d="M8 8V112H228"/><path class="old" d="M20 101 L50 83 L80 67 L110 56 L140 56 L170 56"/><path class="ln" d="M20 101 L50 83 L80 65 L110 47 L140 30 L170 20"/><circle class="pt" cx="20" cy="101" r="4"/><circle class="pt" cx="50" cy="83" r="4"/><circle class="pt" cx="80" cy="65" r="4"/><circle class="pt" cx="110" cy="47" r="4"/><circle class="pt" cx="140" cy="30" r="4"/><circle class="pt" cx="170" cy="20" r="4"/><text class="t-ln" x="150" y="20" text-anchor="end">same batch, cached</text><text x="180" y="80" text-anchor="middle">from disk</text><text x="118" y="129" text-anchor="middle">batch size</text></svg><h3>Is the GPU waiting for data?</h3>
+            <p>To find out, we load one batch, keep it on the GPU, and train on it repeatedly. The throughput now keeps climbing, up to 3,500 images per second at 512, so the GPU still had plenty of room. It turns out that the script decodes full-size photos on only a few CPU cores, and they can't prepare more than 900 images per second.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Images per second against batch size after fixing the data loader. It rises to 3,400 at 512, and 1,024 runs out of memory."><path class="ax" d="M8 8V112H228"/><path class="ln" d="M20 101 L50 83 L80 65 L110 48 L140 31 L170 21"/><circle class="pt" cx="20" cy="101" r="4"/><circle class="pt" cx="50" cy="83" r="4"/><circle class="pt" cx="80" cy="65" r="4"/><circle class="pt" cx="110" cy="48" r="4"/><circle class="pt" cx="140" cy="31" r="4"/><circle class="pt" cx="170" cy="21" r="4"/><path class="bad" d="M196 92l8 8m0-8l-8 8"/><text class="t-ln" x="150" y="20" text-anchor="end">3,400 at 512</text><text class="t-bad" x="228" y="82" text-anchor="end">no memory</text><text x="118" y="129" text-anchor="middle">batch size</text></svg><h3>What does it look like once that's fixed?</h3>
+            <p>We shrink the photos ahead of time, use more cores to load them, and time everything again. Going from 256 to 512 now takes us from 2,300 to 3,400 images per second. That's a gain of almost 50%, so 512 is worth considering, and the next size up doesn't fit.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Minutes to reach the same validation error, shown as two bars. Batch size 256 takes 74 minutes and 512 takes 60 minutes."><text x="8" y="32">256</text><path class="old" style="stroke-width:16;stroke-linecap:butt" d="M44 27H192"/><text x="198" y="32">74 min</text><text class="t-ln" x="8" y="76">512</text><path class="ln" style="stroke-width:16;stroke-linecap:butt" d="M44 71H164"/><text class="t-ln" x="170" y="76">60 min</text><text x="118" y="118" text-anchor="middle">time to the same error</text></svg><h3>Does 512 actually train faster?</h3>
+            <p>We try a few learning rates at each of the two sizes and see how long the best run takes to reach the same validation error. At 256 it takes 40,000 steps, or about 74 minutes. At 512 it takes 24,000 steps, or about 60 minutes. The number of steps fell by less than half, but the steps didn't take twice as long either, so 512 <a href="#training-time">comes out ahead</a>.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error against learning rate for two batch sizes. The best learning rate is higher at 512 than at 64."><path class="ax" d="M8 8V112H228"/><path class="old" d="M12 22 L18 33 L24 44 L30 53 L36 61 L42 68 L48 74 L54 78 L60 82 L66 84 L72 86 L78 86 L84 85 L90 83 L96 80 L102 75 L108 70 L114 63 L120 56 L126 47 L132 37 L138 26"/><path class="ln" d="M96 22 L102 33 L108 44 L114 53 L120 61 L126 68 L132 74 L138 78 L144 82 L150 84 L156 86 L162 86 L168 85 L174 83 L180 80 L186 75 L192 70 L198 63 L204 56 L210 47 L216 37 L222 26"/><text x="76" y="103" text-anchor="middle">64</text><text class="t-ln" x="160" y="103" text-anchor="middle">512</text><text x="118" y="129" text-anchor="middle">learning rate</text></svg><h3>What else has to change?</h3>
+            <p>We go with 512. At this size, 90 epochs has eight times fewer steps than it did at 64, so we set the length of training in steps from now on. The learning rate in the script was chosen for a batch size of 64, so we include it in our first study along with the momentum and the weight decay, and we <a href="#retuning">search around a higher value</a>.</p></li>
+        </ol>
+        <p>Most of this depended on trying the cached batch. A throughput that stayed at 900 with the data already in memory would have told us that the GPU was full, and we would have picked 128 and moved on. The race between 256 and 512 could also have gone the other way. If 512 had needed 38,000 steps, it would have taken longer than 256 and we would have kept the smaller batch.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>We choose the batch size near the start of a project, along with the model and the optimizer, because changing it later means tuning again. The next thing to settle is how many steps to train for, which is the subject of <a href="how-long-to-train.html">Part&nbsp;4</a>.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 3 on the tuning process flowchart</strong>
+            Start from "Time a few steps at each batch size" and follow the branch for your own timings.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=s_batch&amp;post=3">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-goyal2017">Priya Goyal, Piotr Dollar, Ross Girshick, Pieter Noordhuis, Lukasz Wesolowski, Aapo Kyrola, Andrew Tulloch, Yangqing Jia, Kaiming He (2017). <a href="https://arxiv.org/abs/1706.02677" target="_blank" rel="noopener">Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour</a>. arXiv:1706.02677.</li><li id="ref-hoffer2017">Elad Hoffer, Itay Hubara, Daniel Soudry (2017). <a href="https://arxiv.org/abs/1705.08741" target="_blank" rel="noopener">Train longer, generalize better: closing the generalization gap in large batch training of neural networks</a>. Advances in Neural Information Processing Systems (NeurIPS 2017).</li><li id="ref-mccandlish2018">Sam McCandlish, Jared Kaplan, Dario Amodei, OpenAI Dota Team (2018). <a href="https://arxiv.org/abs/1812.06162" target="_blank" rel="noopener">An Empirical Model of Large-Batch Training</a>. arXiv:1812.06162.</li><li id="ref-shallue2018">Christopher J. Shallue, Jaehoon Lee, Joseph Antognini, Jascha Sohl-Dickstein, Roy Frostig, George E. Dahl (2019). <a href="https://jmlr.org/papers/v20/18-789.html" target="_blank" rel="noopener">Measuring the Effects of Data Parallelism on Neural Network Training</a>. Journal of Machine Learning Research, 20(112), 1-49.</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/starting-a-project.html"><small>&larr; Previous Post</small>Starting a new project</a><a class="next" href="../pages/how-long-to-train.html"><small>Next Post &rarr;</small>How long to train</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../js/figures/batch-size-toy.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/batch-size-plots.js"></script>
+  <script src="../js/figures/batch-size-race.js"></script>
+</body>
+</html>

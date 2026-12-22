@@ -1,0 +1,39 @@
+/* Figures of the batch-size page (js/figures/batch-size-plots.js and batch-size-race.js). */
+.bs-plot svg, .race-stage svg { display: block; overflow: visible; }
+.bs-plot text, .race-stage text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); }
+.bs-grid { stroke: var(--grid); stroke-width: 1; }
+.bs-line { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.bs-line.is-model { stroke: var(--model); }
+.bs-line.is-third { stroke: var(--third); }
+.bs-line.is-data { stroke: var(--data); }
+.bs-line.is-context { stroke: var(--context); stroke-width: 2.5; }
+.bs-line.is-ideal { stroke: var(--context); stroke-width: 2; stroke-dasharray: 2 7; }
+.bs-goal { stroke: var(--context); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.bs-dot.is-model { fill: var(--model); }
+.bs-dot.is-third { fill: var(--third); }
+.bs-dot.is-data { fill: var(--data); }
+.bs-dot.is-context { fill: var(--context); }
+.bs-plot .bs-say { font-weight: 600; fill: var(--ink); }
+.bs-plot .bs-say.is-model { fill: var(--model-label); }
+.bs-plot .bs-say.is-third { fill: var(--third-label); }
+.bs-plot .bs-say.is-data { fill: var(--data-label); }
+.bs-plot .bs-say.is-context { fill: var(--ink-2); }
+
+/* three gradient clouds side by side, stacked on a phone */
+#fig-noise .bs-plot { display: flex; flex-wrap: wrap; gap: 14px; }
+.bs-ray { stroke: var(--model); stroke-width: 1; opacity: 0.28; }
+.bs-true { stroke: var(--ink); stroke-width: 3.5; fill: none; }
+.bs-head { fill: var(--ink); }
+
+/* the race */
+.race-goal { stroke: var(--context); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.race-trail { fill: none; stroke: var(--model); stroke-width: 2; stroke-linejoin: round; opacity: 0.6; }
+.race-ball { fill: var(--model); stroke: var(--paper); stroke-width: 2; }
+.race-stage .race-size { font-weight: 600; fill: var(--ink); }
+.race-stage .race-time { font-weight: 600; }
+.race-stage .race-time.is-first { fill: var(--model-label); }
+.player { display: flex; gap: 14px; align-items: center; margin-top: 8px; }
+.player-btn { min-width: 104px; }
+.player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+.bs-line.is-later { stroke-width: 2; stroke-dasharray: 1 6; }
+.bs-hollow { fill: var(--surface); stroke: var(--model); stroke-width: 2.5; }

@@ -1,0 +1,35 @@
+/* how-long-to-train.css: figures of Part 4. Colours are theme tokens, so both themes work. */
+.hl-stage, .settle-stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 28px; margin: 10px 0 8px; }
+.hl-svg { display: block; flex: none; overflow: visible; }
+.hl-svg text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); }
+.hl-svg text.hl-tick { font-size: 13px; font-variant-numeric: tabular-nums; }
+.hl-svg .hl-strong { fill: var(--ink); font-weight: 600; }
+.hl-svg text.hl-main-text { fill: var(--model-label); font-weight: 600; }
+.hl-svg text.hl-second-text { fill: var(--third-label); font-weight: 600; }
+.hl-svg text.hl-extra-text { fill: var(--fourth-label); font-weight: 600; }
+.hl-axis { fill: none; stroke: var(--axis); stroke-width: 1.2; }
+.hl-grid { stroke: var(--grid); }
+.hl-guide { stroke: var(--ink-3); stroke-dasharray: 3 5; }
+.hl-main, .hl-second, .hl-extra { fill: none; stroke: var(--model); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.hl-second { stroke: var(--third); }
+.hl-extra { stroke: var(--fourth); }
+.hl-context { fill: none; stroke: var(--context); stroke-width: 2.5; stroke-linecap: round; }
+.hl-dotted { stroke-dasharray: 1 7; opacity: 0.75; }
+.hl-span { stroke-width: 2.5; }
+.hl-stop { stroke: var(--third); stroke-width: 2.5; }
+.hl-dot { fill: var(--model); stroke: var(--surface); stroke-width: 1.5; }
+.hl-dot2 { fill: var(--third); stroke: var(--surface); stroke-width: 1.5; }
+.hl-tried { fill: var(--context); }
+.hl-open { fill: var(--surface); stroke: var(--context); stroke-width: 2; }
+.hl-zone { fill: var(--third-tint); }
+.hl-track { stroke: var(--axis); stroke-width: 1.5; }
+.hl-long { fill: var(--third); }
+.hl-short { fill: var(--model); }
+.settle-ring { fill: none; stroke: var(--ink-3); opacity: 0.35; }
+.settle-says { min-height: 3.1em; }
+#fig-settle .player { display: flex; gap: 14px; align-items: center; }
+#fig-settle .player-btn { min-width: 104px; }
+#fig-settle .player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+.hl-window { fill: var(--model); opacity: 0.12; }
+.hl-handle { fill: var(--model); stroke: var(--surface); stroke-width: 2; }
+.settle-mean { fill: none; stroke-width: 2; opacity: 0.35; }

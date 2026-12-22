@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Finishing a project · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="How to finish a tuning project: narrowing the search space, a last study with Bayesian optimization, training the best configurations for longer, and checking the test set once.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/finishing-up.css">
+</head>
+<body data-page="pages/finishing-up.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 9 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <main id="content" class="page">
+
+    <header class="post-header">
+      <div class="post-kicker">Part 9 of 9 &middot; After the loop</div>
+      <h1>Finishing a project</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#after-exploration-concludes" target="_blank" rel="noopener">Playbook &middot; After exploration concludes ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=p_bo&amp;post=9">Tune with Bayesian optimization</a>
+        <a class="map-strip-step" href="flowchart.html?step=h_extend&amp;post=9">Train the best few for longer</a>
+        <a class="map-strip-step" href="flowchart.html?step=h_test&amp;post=9">Check the test set, once</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=9">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Once you know which hyperparameters matter and roughly where they work best, run one last study with Bayesian optimization on a smaller search space. If your earlier runs were short, train the best few configurations for longer with most of the extra steps at a high learning rate, and then check the test set once.</p>
+    </aside>
+
+    <p class="lede">
+      After enough rounds of tuning, the improvements get smaller and you start to run out of new questions to ask. You still need to turn everything you've learned into one trained model, along with an honest estimate of how well it works. This post covers those last steps, from the final study through to the test set.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="when">
+        <h2>When to stop exploring</h2>
+        <p data-src="1111-1125">For most of a project, each study is there to teach us something, such as which hyperparameters matter or which ranges are worth searching. At some point we'd rather have one good configuration that we can use. The Playbook describes this as a change in priorities, and says that by then we should have a refined search space that comfortably contains the region around the best trial and has been sampled well enough to trust.</p>
+
+        <p>It doesn't give a test for when we've reached that point, so here is what I'd look for. The best trials in the last study should sit well inside the ranges we searched, with several other good trials close by (<a href="reading-the-results.html#boundaries">Part&nbsp;6</a> covers how to check both). We should be able to say which few hyperparameters the results depend on. Finally, the last study or two should have improved the baseline by about as much as it moves when we simply rerun it with a new seed (<a href="adopting-a-change.html#variance">Part&nbsp;8</a>). Once that happens, another round of exploration probably won't teach us much that we'd act on.</p>
+
+        <p>A deadline can also make the decision for us, and in that case it helps to work backward. If the final model takes two days to train and we want to train a few versions of it, then we need to stop exploring at least that far ahead, with some room for a failed job.</p>
+      </section>
+
+      <section class="prose" id="after">
+        <h2>Narrowing the search space</h2>
+        <p>Once we stop exploring, we can put everything we've learned into the search space for one last study, which I'll call the <dfn data-concept="final-study">final study</dfn>. Its goal is simply to find the best configuration we can, so each trial should go somewhere that has a real chance of winning. <a href="#fig-space" class="figref">Figure 1</a> shows what that usually looks like for two hyperparameters.</p>
+      </section>
+
+      <figure class="schematic" id="fig-space" role="group" aria-labelledby="fig-space-title">
+        <figcaption class="fig-head">
+          <span class="fig-num" data-static-fignum="1">Figure 1</span>
+          <span class="fig-title" id="fig-space-title">The final study covers the region where the good trials were</span>
+          <span class="chip">Schematic</span>
+        </figcaption>
+        <div class="fin-sketch">
+          <svg viewBox="0 0 360 252" role="img" aria-label="A wide search space of learning rate against dropout. Trials at high learning rates diverged, the best trials cluster near the middle, and a smaller box around them marks the final study.">
+            <path class="ax" d="M30 16V220H350"/>
+            <rect class="box" x="42" y="30" width="300" height="178"/>
+            <rect class="new" x="126" y="78" width="112" height="92" rx="3"/>
+            <g class="pt"><circle cx="62" cy="62" r="4.5"/><circle cx="82" cy="142" r="4.5"/><circle cx="100" cy="96" r="4.5"/><circle cx="58" cy="184" r="4.5"/><circle cx="118" cy="190" r="4.5"/><circle cx="204" cy="188" r="4.5"/><circle cx="252" cy="152" r="4.5"/><circle cx="110" cy="44" r="4.5"/><circle cx="232" cy="46" r="4.5"/></g>
+            <g class="good"><circle cx="150" cy="142" r="5.5"/><circle cx="164" cy="108" r="5.5"/><circle cx="186" cy="130" r="5.5"/><circle cx="206" cy="98" r="5.5"/><circle cx="216" cy="146" r="5.5"/></g>
+            <path class="bad" d="M282 60l9 9m0-9l-9 9M308 96l9 9m0-9l-9 9M276 116l9 9m0-9l-9 9M314 150l9 9m0-9l-9 9M286 180l9 9m0-9l-9 9"/>
+            <text class="t-new" x="182" y="70" text-anchor="middle">final study</text>
+            <text class="t-bad" x="334" y="50" text-anchor="end">diverged</text>
+            <text x="42" y="22">where we started</text>
+            <text x="190" y="242" text-anchor="middle">learning rate</text>
+            <text transform="translate(18 119) rotate(-90)" text-anchor="middle">dropout</text>
+          </svg>
+        </div>
+        <p class="fig-caption">Blue points are the best trials so far, grey points are ordinary ones, and red crosses are trials that diverged.</p>
+      </figure>
+
+      <section class="prose" id="narrowing">
+        <p>The most obvious change is to shrink the ranges. If every trial above a learning rate of 0.01 diverged, then the final study doesn't need to go there, and if the good trials all used a dropout rate between 0.1 and 0.3, then we can search a little beyond that on both sides. I'd leave some margin around the best trials, because their exact positions depend partly on luck.</p>
+
+        <p>We can also fix the settings that didn't matter. If changing Adam's $\beta_2$ across its whole range made no visible difference, then we can pick a reasonable value and stop spending trials on it. The same number of trials then covers fewer dimensions, which makes the search easier.</p>
+
+        <p>Finally, we can change how we treat the scientific hyperparameters (the ones we were <a href="the-tuning-loop.html#roles">asking about</a>). While we were exploring, we gave each optimizer or each model size its own balanced set of trials, because we wanted a fair comparison between them. We don't need that comparison anymore. If one choice clearly won, we fix it, and if two are still close, we can add the choice to the search space and let the search spend its trials on whichever is doing better.</p>
+
+        <div class="scroll">
+          <table>
+            <caption>An example of the same search space before and after (made-up values)</caption>
+            <thead><tr><th scope="col">Setting</th><th scope="col">While exploring</th><th scope="col">In the final study</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Learning rate</th><td>0.0001 to 0.1</td><td>0.001 to 0.008</td></tr>
+              <tr><th scope="row">Dropout</th><td>0 to 0.5</td><td>0.05 to 0.35</td></tr>
+              <tr><th scope="row">Adam's $\beta_2$</th><td>0.9 to 0.9999</td><td>Fixed at 0.999</td></tr>
+              <tr><th scope="row">Number of layers</th><td>Separate studies for 6, 8, and 12</td><td>Searched over 8 and 12</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="prose" id="bayesian-optimization">
+        <h2>Using Bayesian optimization for the final study</h2>
+        <p data-src="1126-1133">In <a href="designing-a-study.html#why-not-bo">Part&nbsp;5</a> we used quasi-random search, which spreads trials evenly and ignores their results until the study is over. For the final study, the Playbook recommends switching to <a data-concept="adaptive-search" href="designing-a-study.html#why-not-bo">Bayesian optimization</a> and giving it as large a budget as we can.</p>
+
+        <p>Bayesian optimization uses the finished trials to decide where to go next. It fits a cheap statistical model to the results so far, which gives a predicted score for every untried configuration along with how uncertain that prediction is. It then picks a new trial where the prediction is good, or where the uncertainty is large enough that the result might turn out to be good, and updates the model once the trial finishes <cite data-ref="snoek2012"><span class="cit-num"><a href="#ref-snoek2012">[5]</a></span></cite>. As the results come in, more and more of the trials land near the best region.</p>
+
+        <p data-src="1685-1740">This is also why it was a poor fit earlier. When trials crowd into one region, it's hard to look at a plot and tell how each hyperparameter affects the result, and we can't easily change our minds about which metric to optimize, because the search has already been steered by the old one. By now we've settled on the metric and we've learned most of what we wanted from the plots, so we give up much less by letting the search adapt.</p>
+
+        <p>There are a few practical things to get right:</p>
+        <ul>
+          <li><strong>Leave time for it to learn.</strong> The method can only use trials that have finished. If we launch all 60 trials at once, there is nothing to adapt to, so it's better to run them in smaller batches one after another. If you have to run almost everything in parallel, the Playbook's authors say it's very hard for an adaptive method to beat a quasi-random search with twice the budget, and I'd be happy to just use quasi-random search again on the narrower space.</li>
+          <li data-src="1134-1140"><strong>Tell it about failed trials.</strong> If some of the space still diverges, the search needs to know that those trials failed, because a missing or enormous loss can badly distort the model it fits. The Playbook points to a method that learns where trials are likely to fail <cite data-ref="gelbart2014"><span class="cit-num"><a href="#ref-gelbart2014">[1]</a></span></cite>, and to <a href="https://github.com/google/vizier" target="_blank" rel="noopener">Open-Source Vizier ↗</a>, which lets you mark a trial as infeasible.</li>
+          <li><strong>Don't take the top score at face value.</strong> The winner of a large study is usually a bit lucky, for the reasons we saw in <a href="adopting-a-change.html#reruns">Part&nbsp;8</a>. I'd rerun the best three or so with new seeds before choosing between them.</li>
+        </ul>
+      </section>
+
+      <section class="prose" id="transfer">
+        <h2>Moving from short runs to long ones</h2>
+        <p data-src="1271-1300">If your model already trains to completion in every trial, then the best configuration from the final study is ready to use, and you can skip ahead to <a href="#test-set">the test set</a>. Often, though, we've been tuning with runs that are shorter than we'd like because that's all we could afford (<a href="how-long-to-train.html#rounds">Part&nbsp;4</a>). In that case there's one more stage, where we take the best few configurations and train them for much longer. I'll call these the short stage and the long stage. The Playbook calls them Round 1 and Round 2.</p>
+
+        <p>The question is how much of what we learned from the short runs will still be true in the long ones. The Playbook is upfront that nobody knows for sure, and gives its authors' best guesses, which I've listed here from most to least likely to carry over:</p>
+
+        <ol class="fin-ladder" data-src="1302-1335">
+          <li><strong>Very likely</strong><span>Warmup length and initialization. These mostly fix problems at the start of training, and a short run has the same start as a long one. Some runs do blow up much later, as we saw in <a href="training-instabilities.html#warmup">Part&nbsp;7</a>, so I'd log the gradient norms and keep a checkpoint to restart from.</span></li>
+          <li><strong>Likely</strong><span>The model architecture, at least when one wins by a lot. The authors expect there are many exceptions.</span></li>
+          <li><strong>Maybe</strong><span>The optimizer and its settings, data augmentation, and regularization. Longer training gives a model more time to overfit, so I'd recheck the regularization in particular.</span></li>
+          <li><strong>Unlikely</strong><span>The learning-rate schedule, which was tuned for a specific number of steps.</span></li>
+        </ol>
+
+        <p>This gives us a sensible plan for the long stage. We can keep the warmup, the initialization, and usually the architecture, and save our few long runs for checking the things lower down the list. I'd start with the learning rate, since it's important and, as we'll see next, its best value can move with the length of the run.</p>
+      </section>
+
+      <section class="prose" id="short-horizon">
+        <h2>Why the best learning rate changes with the length of the run</h2>
+        <p data-src="1333-1335">It isn't obvious why a learning rate that works well for 1,000 steps shouldn't also work well for 10,000. To see what goes wrong, picture a loss that is steep in some directions and nearly flat in others. The steep directions reach the bottom quickly, and after that the noise in the gradients keeps knocking the weights around. Lowering the learning rate calms this down, so the loss drops right away. The flat directions are still a long way from the bottom, however, and with a small learning rate they now take far longer to get there.</p>
+
+        <p>This means that if we judge a learning rate by the loss a few steps later, a small one looks better than it really is. <cite data-ref="wu2018">Wu et al. (2018) <span class="cit-num"><a href="#ref-wu2018">[6]</a></span></cite> call this <dfn data-concept="short-horizon-bias">short-horizon bias</dfn>. <a href="#fig-horizon" class="figref">Figure 2</a> shows it in a small example, where one run always takes whichever learning rate gives the lowest loss at the very next step, and the other follows a linear decay that was chosen to give the lowest loss at the end of the run. It starts with a run of 1,000 steps, and you can switch to a shorter or a longer one.</p>
+      </section>
+
+      <figure class="fig l-wide is-live" id="fig-horizon" role="group" aria-labelledby="fig-horizon-title">
+        <figcaption class="fig-head">
+          <span class="fig-num" data-static-fignum="1">Figure 2</span>
+          <span class="fig-title" id="fig-horizon-title">Doing best at every step can still finish behind</span>
+          <span class="chip toy">Toy, computed live</span>
+        </figcaption>
+        <div class="fin-stage"></div>
+        <p class="fin-says" aria-live="polite"></p>
+        <div class="fin-controls"></div>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Choosing the learning rate that is best for the next step gives the lower loss for about the first 100 steps. By step 1,000 its loss is 0.0122, and the schedule planned for the whole run reaches 0.0075.</p></noscript>
+        <p class="fig-caption">Expected loss and learning rate for gradient descent on a toy problem with noisy gradients. Every axis is logarithmic, so the early steps take up most of the width. Drag the slider to stop both runs at any step.</p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>The loss is $\tfrac{1}{2}\sum_i h_i \theta_i^2$ over six directions with curvatures $h_i$ of 1, 0.3, 0.1, 0.03, 0.01, and 0.003. Every $\theta_i$ starts at 1, and each gradient has independent noise with variance 0.1. We follow the exact expected loss, so there's no randomness in the curves. The planned schedule is the best of 201 linear decays to zero, with starting learning rates between 0.02 and 1, picked separately for each length. It's a simplified relative of the noisy quadratic problem that <cite data-ref="wu2018">Wu et al. (2018) <span class="cit-num"><a href="#ref-wu2018">[6]</a></span></cite> analyze.</p>
+        </details>
+      </figure>
+
+      <section class="prose" id="horizon-meaning">
+        <p>In the 1,000-step run, choosing the best next step is ahead for about the first 100 steps, and by the end its loss is about 60% higher. The lower panel shows that its learning rate falls quickly to deal with the noise in the steep directions, which leaves it too small to make much progress along the flat ones. If we'd compared these two schedules at step 50, we would have kept the wrong one.</p>
+
+        <details class="math-aside">
+          <summary>The tradeoff in one direction</summary>
+          <p>Take a single direction with loss $L(\theta) = \tfrac{\mu}{2}\theta^2$, where $\mu$ is the curvature, and let each gradient carry independent noise $\varepsilon_t$ with variance $\sigma^2$. One step of gradient descent with learning rate $\eta$ is</p>
+          $$\theta_{t+1} = (1 - \eta\mu)\,\theta_t - \eta\,\varepsilon_t.$$
+          <p>The first term shrinks the distance to the minimum by a factor of $1 - \eta\mu$ each step, so it takes roughly $1/(\eta\mu)$ steps to get there. This is slow when the curvature is small. The second term keeps adding noise, and the two eventually balance when</p>
+          $$\mathbb{E}\!\left[\theta^2\right] = \frac{\eta\,\sigma^2}{\mu\,(2 - \eta\mu)}.$$
+          <p>Multiplying by $\mu/2$ gives a leftover loss of about $\eta\sigma^2/4$ when $\eta\mu$ is small, just as in <a href="how-long-to-train.html#schedules-more">Part&nbsp;4</a>. In other words, a smaller learning rate lowers the loss we end up stuck at, but it takes longer to get there, and the wait is longest in the flattest directions.</p>
+        </details>
+
+        <p>Wu et al. found the same pattern in real networks. When they tuned a decay schedule for a small network on MNIST using only 100 steps, it decayed much faster than the one tuned using 20,000 steps, and the setting that controls the decay differed by a factor of more than 100. They tuned with gradients instead of running separate trials, so I wouldn't expect the size of the effect to match an ordinary study, but the direction is worth remembering.</p>
+
+        <p>Part of the fix is to let every short run finish its whole schedule before we compare it with the others, so that they've all had a chance to settle. That makes the comparison fair at that length, but the best learning rate can still move when the length changes. In our toy problem, the best linear decay for a 100-step run starts at about 0.33, and the best one for 1,000 steps starts at about 0.11. That can look like the opposite of what we just saw. The difference is that both of these schedules go all the way to zero, so the noise gets to settle either way. The short run needs large steps because it only has 100 of them to get along the flat directions, while the long run can get there with smaller ones and ends up with less noise. So I'd try two or three learning rates again in the long stage if there's room for it.</p>
+
+        <h3 id="width-and-horizon">Making the model bigger at the same time</h3>
+        <p>Some projects also tune on a smaller model and then scale it up, and it's best to think of that as a separate change. There is a well-tested way to do it that the Playbook doesn't cover, called $\mu\text{P}$, which rescales the initialization and learning rates so that values tuned on a narrow model still work on a wide one <cite data-ref="yang2022"><span class="cit-num"><a href="#ref-yang2022">[7]</a></span></cite>. Its theory is about changes in width. The authors also saw settings carry over to longer training, with some caveats, so I'd still recheck the learning rate.</p>
+      </section>
+
+      <section class="prose" id="extend">
+        <h2>Extending the schedule</h2>
+        <p data-src="1285-1288">Suppose our short runs held the learning rate constant for a while and then decayed it to zero, and now we can afford four times as many steps. We need to decide where the extra steps go. The Playbook warns against spending all of them at a learning rate that's too small, which is what happens if we load the final checkpoint from a short run and keep training, since its learning rate has already decayed to almost nothing.</p>
+
+        <blockquote class="playbook" data-src="1346-1347">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#round-2" target="_blank" rel="noopener">on Round 2 ↗</a></span>
+          <p>Use the extra steps to extend the period of training at a high learning rate.</p>
+        </blockquote>
+
+        <p>The authors mark this advice as speculation, but it fits with what we just saw, because a larger learning rate is what moves the weights along the flat directions. How you <dfn data-concept="schedule-extension">extend the schedule</dfn> depends on its shape. For a constant learning rate followed by a linear decay, the Playbook suggests keeping the decay the same number of steps and making the constant part longer, as in <a href="#fig-extend" class="figref">Figure 3</a>. For a cosine decay, it suggests keeping the same starting learning rate and stretching the whole curve to the new length.</p>
+      </section>
+
+      <figure class="schematic" id="fig-extend" role="group" aria-labelledby="fig-extend-title">
+        <figcaption class="fig-head">
+          <span class="fig-num" data-static-fignum="1">Figure 3</span>
+          <span class="fig-title" id="fig-extend-title">The extra steps go before the decay</span>
+          <span class="chip">Schematic</span>
+        </figcaption>
+        <div class="fin-sketch">
+          <svg class="fin-wide" viewBox="0 0 640 232" role="img" aria-label="Learning rate against step. The extended run holds the high learning rate for most of its length and decays at the end. Resuming the short run after its decay leaves the learning rate near zero for the rest of training.">
+            <path class="ax" d="M40 20V190H622"/>
+            <path class="short" d="M40 58H152L180 188"/>
+            <path class="tail" d="M180 187H600"/>
+            <path class="long" d="M40 50H572L600 188"/>
+            <text x="96" y="82" text-anchor="middle">short run</text>
+            <text class="t-new" x="320" y="38" text-anchor="middle">extended run</text>
+            <text class="t-tail" x="380" y="174" text-anchor="middle">resuming the finished short run</text>
+            <text x="331" y="216" text-anchor="middle">training step</text>
+            <text transform="translate(24 105) rotate(-90)" text-anchor="middle">learning rate</text>
+          </svg>
+          <svg class="fin-narrow" viewBox="0 0 330 216" role="img" aria-label="Learning rate against step. The extended run holds the high learning rate for most of its length and decays at the end. Resuming the short run after its decay leaves the learning rate near zero for the rest of training.">
+            <path class="ax" d="M26 20V176H322"/>
+            <path class="short" d="M26 56H82L96 174"/>
+            <path class="tail" d="M96 173H306"/>
+            <path class="long" d="M26 48H292L306 174"/>
+            <text x="32" y="78">short</text><text x="32" y="95">run</text>
+            <text class="t-new" x="170" y="36" text-anchor="middle">extended run</text>
+            <text class="t-tail" x="196" y="142" text-anchor="middle">resuming the</text><text class="t-tail" x="196" y="159" text-anchor="middle">finished short run</text>
+            <text x="172" y="202" text-anchor="middle">training step</text>
+            <text transform="translate(14 98) rotate(-90)" text-anchor="middle">learning rate</text>
+          </svg>
+        </div>
+      </figure>
+
+      <section class="prose" id="extend-more">
+        <p>The cosine advice comes from <cite data-ref="hoffmann2022">Hoffmann et al. (2022) <span class="cit-num"><a href="#ref-hoffmann2022">[3]</a></span></cite>, who matched the length of the cosine to the length of each run. They also found that when the cosine was set up for a much longer run than the one they actually did, the learning rate didn't drop far enough by the end and the result was worse. So whichever shape you use, the decay should finish when training does.</p>
+
+        <h3 id="wsd">Reusing the short run's checkpoints</h3>
+        <p>A constant learning rate followed by a decay has another practical advantage. If we save a checkpoint just before the decay starts, we can later pick up from there, keep training at the high learning rate, and only then do the decay. We get a longer run without paying for the first part again. This is harder with a cosine schedule, because the learning rate has already been changing for the whole run.</p>
+
+        <p>This isn't in the Playbook, but it has been tested since then on language models by <cite data-ref="hagele2024">Hägele et al. (2024) <span class="cit-num"><a href="#ref-hagele2024">[4]</a></span></cite>, who found that a constant learning rate with a decay over the last 10 to 20% of training matches a well-tuned cosine. They let the decay grow with the length of the run, which is a little different from the Playbook's suggestion to keep it fixed. If you're switching from a cosine, you'll also need to retune the learning rate. In their experiments the best constant value was about half of the best cosine peak, since a cosine only stays near its peak briefly. They also saw better results during the constant part from averaging the weights over recent steps, which costs almost nothing extra. I'd treat averaging as an option to compare on the validation set like any other change.</p>
+
+        <p data-src="1353-1362">Two stages are enough for most projects. The Playbook mentions that teams with mature pipelines and very expensive runs might use more, with each stage longer than the last, but says this will often be overkill.</p>
+      </section>
+
+      <section class="prose" id="validation-data">
+        <h2>Training on the validation data</h2>
+        <p data-src="1143-1147">Once every choice has been made, we don't need the validation set to compare anything, so it's natural to wonder whether we can train on it too. More data usually helps, and the Playbook says that in principle we could fold the validation set into the training set and retrain the best configuration. It adds that this is only appropriate if there won't be future launches with the same workload, and gives a one-time Kaggle competition as an example.</p>
+
+        <p>This matters because we'd need the validation set for any later comparison. Suppose we train on it now and want to improve the model next year. The current model has already seen the validation data, so its score there will look too good, and we can't use it as a fair baseline for the new version. For anything you expect to come back to, it's better to leave the validation set alone.</p>
+
+        <p>If you do fold it in, you also lose the ability to pick the best checkpoint or notice that something has gone wrong, so the number of steps has to be decided beforehand. I'd do the normal run first, note the step where its best checkpoint appeared, and then train the combined version for that many steps, which is a common approach even though the Playbook doesn't spell it out.</p>
+      </section>
+
+      <section class="prose" id="test-set">
+        <h2>Checking the test set once</h2>
+        <p data-src="1141-1142">The Playbook only says that at this point we should consider checking the performance on the test set. The rest of this section is general machine learning practice, along with how I'd go about it.</p>
+
+        <p>By the end of a project we've made a lot of decisions using the validation set, and each one favored whatever happened to score well on it. This makes the final validation score a little optimistic, even when nobody has done anything wrong. The test set is there to give us an estimate that none of those decisions have touched, and that only works if we don't use it to make any more.</p>
+
+        <p>To get a feel for the size of the problem, suppose we have 50 models that are all exactly 90% accurate, and we score them on a test set of 10,000 examples. Each score will be off by about 0.3 percentage points just from which examples ended up in the set. If the errors were independent and we reported the best of the 50, we'd expect it to come out around 90.7%, even though none of the models is better than 90%. Real models tend to get the same examples wrong, which makes the effect smaller, but it goes in the same direction.</p>
+
+        <p>So before looking at the test set, I'd settle the configuration, the checkpoint, and the metric, and write them down. Then I'd run the evaluation once and report whatever comes out. If you trained the final configuration with several seeds, you can evaluate all of them and report the average and spread, as long as you don't pick out the best one.</p>
+
+        <p>It's normal for the test score to be slightly worse than the validation score. If it's a lot worse, it's worth finding out why, since the two sets might come from different sources or some of the validation data might have leaked into training. Fixing a real bug and evaluating again is reasonable if you say that you did it. If you go back and tune because of the test score, though, the test set has become a second validation set, and you'd need new data to get another clean estimate.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+        <p>Suppose we have two weeks left on an image classifier and four GPUs. A short run of 10,000 steps takes three hours on one GPU, and the model we want to hand over should train for 40,000 steps, which takes twelve. The numbers are made up, but they're enough to plan around.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Best validation error after each of five studies. It falls quickly at first and then barely changes over the last two."><path class="ax" d="M8 8V112H228"/><path class="ln" d="M28 24L70 58L112 80L154 85L196 88"/><circle class="pt" cx="28" cy="24" r="4"/><circle class="pt" cx="70" cy="58" r="4"/><circle class="pt" cx="112" cy="80" r="4"/><circle class="pt" cx="154" cy="85" r="4"/><circle class="pt" cx="196" cy="88" r="4"/><text x="175" y="70" text-anchor="middle">leveling off</text><text x="118" y="129" text-anchor="middle">study</text></svg><h3>Are we done exploring?</h3>
+            <p>The last two studies took the validation error from 5.2% to 5.1%, and rerunning the baseline moves it by about 0.1 points anyway. The best trials are well inside the ranges we searched. We could keep going, but we need about three days for long runs at the end, so we stop here.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="A large dashed search space with a smaller box inside it. Most of the new trials are inside the small box and gather near one spot."><path class="ax" d="M8 8V112H228"/><path class="old" stroke-dasharray="4 5" d="M18 14H220V104H18Z"/><path class="ln" d="M76 34H168V92H76Z"/><circle class="pt" cx="88" cy="46" r="4"/><circle class="pt" cx="156" cy="82" r="4"/><circle class="pt" cx="98" cy="80" r="4"/><circle class="pt" cx="126" cy="58" r="4"/><circle class="pt" cx="134" cy="64" r="4"/><circle class="pt" cx="140" cy="54" r="4"/><circle class="pt" cx="130" cy="50" r="4"/><circle class="pt" cx="144" cy="62" r="4"/><text x="118" y="129" text-anchor="middle">learning rate</text></svg><h3>What goes into the final study?</h3>
+            <p>We <a href="#after">narrow</a> the learning rate and dropout, fix the four settings that never made a difference, and let the search choose between the two model sizes that were still close. Running four trials at a time for five days gives us about 160, so Bayesian optimization has plenty of chances to learn from earlier results.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error for three configurations in short and long runs. The one that was third in the short runs is first in the long runs."><path class="ax" d="M50 12V108M186 12V108"/><path class="old" d="M50 58L186 72M50 46L186 58"/><path class="ln" d="M50 34L186 90"/><circle class="pt-old" cx="50" cy="58" r="4"/><circle class="pt-old" cx="186" cy="72" r="4"/><circle class="pt-old" cx="50" cy="46" r="4"/><circle class="pt-old" cx="186" cy="58" r="4"/><circle class="pt" cx="50" cy="34" r="4"/><circle class="pt" cx="186" cy="90" r="4"/><text class="t-ln" x="176" y="106" text-anchor="end">now the lowest</text><text x="50" y="129" text-anchor="middle">short runs</text><text x="186" y="129" text-anchor="middle">long runs</text></svg><h3>Which ones do we train for longer?</h3>
+            <p>We take the best three. Our short runs decayed the learning rate over their last 2,000 steps, so the long ones hold it for 38,000 and then do <a href="#extend">the same decay</a>. (That's the Playbook's suggestion. A decay over 2,000 of 40,000 steps is quite short, and with more compute I'd also try a longer one.) We try each configuration at three learning rates, which is nine runs and takes about a day and a half. The configuration that was third in the short runs comes out first, at 4.6%, and three more seeds give nearly the same result.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error of 4.6 percent and test error of 4.8 percent, shown as two points close together on one axis."><path class="ax" d="M8 88H228"/><circle class="pt-old" cx="64" cy="64" r="6"/><circle class="pt" cx="176" cy="64" r="6"/><text x="64" y="46" text-anchor="middle">validation 4.6%</text><text class="t-ln" x="176" y="46" text-anchor="middle">test 4.8%</text><text x="118" y="112" text-anchor="middle">error</text></svg><h3>How well does it actually do?</h3>
+            <p>We write down the configuration and how we choose the checkpoint, and evaluate the four runs on <a href="#test-set">the test set</a>. The average error is 4.8%, slightly worse than the validation error, which is about what we'd expect. That's the number we report. We plan to retrain this model next year, so we don't train on the validation data.</p></li>
+        </ol>
+
+        <p>The path would have been shorter if 10,000 steps had been enough to train the model fully, since we could have gone straight from the final study to the test set. With only one week left, I'd have cut the final study down before cutting the long runs, because the long runs are the ones that produce the model we hand over. And with a test error of 8%, we would have stopped to compare the validation and test data before reporting anything.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>This is the last part of the flowchart, and also the last of the nine main posts. If your project continues after this, you'd start again from <a href="the-tuning-loop.html">Part&nbsp;1</a> with the final configuration as your new baseline. There are also two workshop posts if you'd like more detail, one on <a href="optimizer-step.html">what an optimizer step does</a> and one on <a href="pipeline-practice.html">running the training pipeline</a>. I hope the series makes the Playbook easier to use on your own problems.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 9 on the tuning process flowchart</strong>
+            Start from "Tune with Bayesian optimization" and follow the last three steps.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=p_bo&amp;post=9">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023)&nbsp; <span class="cit-num"><a href="#ref-playbook">[2]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-gelbart2014">Michael A. Gelbart, Jasper Snoek, Ryan P. Adams (2014). <a href="https://arxiv.org/abs/1403.5607" target="_blank" rel="noopener">Bayesian Optimization with Unknown Constraints</a>. Proceedings of the 30th Conference on Uncertainty in Artificial Intelligence (UAI 2014).</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-hoffmann2022">Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, et al. (2022). <a href="https://arxiv.org/abs/2203.15556" target="_blank" rel="noopener">Training Compute-Optimal Large Language Models</a>. arXiv:2203.15556.</li><li id="ref-hagele2024">Alexander Hägele, Elie Bakouch, Atli Kosson, Loubna Ben Allal, Leandro Von Werra, Martin Jaggi (2024). <a href="https://arxiv.org/abs/2405.18392" target="_blank" rel="noopener">Scaling Laws and Compute-Optimal Training Beyond Fixed Training Durations</a>. Advances in Neural Information Processing Systems 37 (NeurIPS 2024).</li><li id="ref-snoek2012">Jasper Snoek, Hugo Larochelle, Ryan P. Adams (2012). <a href="https://arxiv.org/abs/1206.2944" target="_blank" rel="noopener">Practical Bayesian Optimization of Machine Learning Algorithms</a>. Advances in Neural Information Processing Systems 25 (NeurIPS 2012).</li><li id="ref-wu2018">Yuhuai Wu, Mengye Ren, Renjie Liao, Roger B. Grosse (2018). <a href="https://arxiv.org/abs/1803.02021" target="_blank" rel="noopener">Understanding Short-Horizon Bias in Stochastic Meta-Optimization</a>. International Conference on Learning Representations (ICLR 2018).</li><li id="ref-yang2022">Greg Yang, Edward J. Hu, Igor Babuschkin, Szymon Sidor, Xiaodong Liu, David Farhi, Nick Ryder, Jakub Pachocki, Weizhu Chen, Jianfeng Gao (2022). <a href="https://arxiv.org/abs/2203.03466" target="_blank" rel="noopener">Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer</a>. arXiv:2203.03466.</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/adopting-a-change.html"><small>&larr; Previous Post</small>Deciding whether to adopt a change</a><a class="next" href="../pages/optimizer-step.html"><small>Next Post &rarr;</small>What an optimizer step does</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/finishing-up-horizon.js"></script>
+</body>
+</html>

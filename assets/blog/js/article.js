@@ -1045,6 +1045,8 @@
     if (!isStandalone && page && !page.unnumbered) {
       var partNum = numbered.indexOf(page) + 1;
       brandGroup.appendChild(el('span', { class: 'where' }, 'Part ' + partNum + ' of ' + numbered.length));
+    } else if (page && page.mark) {
+      brandGroup.appendChild(el('span', { class: 'where' }, 'Workshop ' + page.mark));
     } else if (cfg.flowchartPage && here === cfg.flowchartPage) {
       brandGroup.appendChild(el('span', { class: 'where' }, 'Flowchart'));
     } else if (here === 'design-sheet.html') {
@@ -1090,6 +1092,8 @@
         var kickerText = 'Overview';
         if (!p.unnumbered) {
           kickerText = String(numbered.indexOf(p) + 1);
+        } else if (p.mark) {
+          kickerText = p.mark;
         } else if (p.file.indexOf('reference') >= 0) {
           kickerText = 'Ref';
         }
@@ -2900,7 +2904,7 @@
      runtime. */
   function checkRegistrations() {
     each(doc.querySelectorAll('figure.fig'), function (f) {
-      if (f.classList.contains('recap') || f.classList.contains('source') || f.hasAttribute('data-playbook-fig') || f.hasAttribute('data-design-specimen')) return;
+      if (f.classList.contains('recap') || f.classList.contains('source') || f.classList.contains('is-live') || f.hasAttribute('data-playbook-fig') || f.hasAttribute('data-design-specimen')) return;
       if (!f.id) { global.console.error('TP.fig: a figure.fig has no id'); return; }
       var h = TP.figures[f.id];
       if (!h || !h.fig) global.console.error('TP.fig: ' + f.id + ' was not registered by any script');
@@ -3286,12 +3290,13 @@
       var pbAlt1 = figEl.getAttribute('data-playbook-alt1') || figEl.getAttribute('data-source-alt1') || '';
       var pbAlt2 = figEl.getAttribute('data-playbook-alt2') || figEl.getAttribute('data-source-alt2') || '';
       var pbQuote = figEl.getAttribute('data-playbook-quote') || figEl.getAttribute('data-source-quote');
+      var pbPlot = figEl.getAttribute('data-playbook-plot');
       var pbCap = figEl.getAttribute('data-playbook-caption') || '';
       var pbSrc = figEl.getAttribute('data-playbook-src') || '';
       var modelDetails = figEl.querySelector(':scope > details.fig-model');
       var tableDetails = figEl.querySelector(':scope > details.fig-table');
       var tutEl = figEl.querySelector(':scope > .fig-tutorial[data-figure]');
-      if (!pbImg && !pbQuote && !modelDetails && !tableDetails && !tutEl) return;
+      if (!pbImg && !pbPlot && !pbQuote && !modelDetails && !tableDetails && !tutEl) return;
 
       var tools = el('div', { class: 'fig-tools', role: 'group', 'aria-label': 'Figure extras' });
       var drawer = el('div', { class: 'fig-drawer' });
@@ -3329,9 +3334,15 @@
         var tour = buildTour(figEl, tutEl, function () { toggle(tourItem, false); });
         var tourItem = addItem('tour', 'Guided tour · ' + tour.count + ' steps', tutEl, tour.start, tour.stop);
       }
-      if (pbImg || pbQuote) {
+      if (pbImg || pbPlot || pbQuote) {
         var body = el('div', { class: 'fig-pb' });
-        if (pbImg && pbImg2) {
+        if (pbPlot) {
+          pbPlot.split(' ').forEach(function (id) {
+            var plot = el('div', {});
+            body.appendChild(plot);
+            if (TP.redraw && TP.playbookPlots && TP.playbookPlots[id]) TP.redraw(plot, TP.playbookPlots[id]);
+          });
+        } else if (pbImg && pbImg2) {
           var pair = el('div', { class: 'fig-pb-pair' });
           var imgSrc1 = /^(https?:|\/|\.)/.test(pbImg) ? pbImg : rootPrefix + pbImg;
           var imgSrc2 = /^(https?:|\/|\.)/.test(pbImg2) ? pbImg2 : rootPrefix + pbImg2;
@@ -3345,13 +3356,17 @@
         if (pbQuote) body.appendChild(el('blockquote', { class: 'fig-pb-quote' }, [pbQuote]));
         var cap = el('p', { class: 'fig-pb-caption' });
         if (pbCap) cap.appendChild(doc.createTextNode(pbCap + ' '));
-        cap.appendChild(doc.createTextNode(blogCfg().sourceAttribution || 'From Godbole et al. (2023), Deep Learning Tuning Playbook, CC BY 4.0.'));
+        cap.appendChild(doc.createTextNode((pbPlot && blogCfg().redrawnAttribution) || blogCfg().sourceAttribution || 'From Godbole et al. (2023), Deep Learning Tuning Playbook, CC BY 4.0.'));
+        if (pbPlot && blogCfg().sourceLicenseUrl) {
+          cap.appendChild(doc.createTextNode(' '));
+          cap.appendChild(el('a', { href: blogCfg().sourceLicenseUrl, target: '_blank', rel: 'noopener' }, 'License ↗'));
+        }
         if (pbSrc && srcUrl(pbSrc)) {
           cap.appendChild(doc.createTextNode(' '));
           cap.appendChild(el('a', { href: srcUrl(pbSrc), target: '_blank', rel: 'noopener' }, 'Read the section ↗'));
         }
         body.appendChild(cap);
-        addItem('playbook', pbImg ? 'The Playbook’s figure' : 'What the Playbook says', body);
+        addItem('playbook', pbImg || pbPlot ? 'The Playbook’s figure' : 'What the Playbook says', body);
       }
       if (modelDetails) {
         var mp = el('div', { class: 'fig-model-pane' });
@@ -3370,8 +3385,11 @@
         addItem('table', 'Data table', tp);
       }
 
+      /* The extras go between the plot and its caption, so nothing but the controls sits above the plot. */
+      var caption = figEl.querySelector(':scope > p.fig-caption');
       var anchor = figEl.querySelector(':scope > p.fig-task') || figEl.querySelector(':scope > .fig-head');
-      if (anchor) { insertAfter(anchor, tools); insertAfter(tools, drawer); }
+      if (caption) { figEl.insertBefore(tools, caption); figEl.insertBefore(drawer, caption); }
+      else if (anchor) { insertAfter(anchor, tools); insertAfter(tools, drawer); }
       else { figEl.insertBefore(drawer, figEl.firstChild); figEl.insertBefore(tools, drawer); }
     });
   }

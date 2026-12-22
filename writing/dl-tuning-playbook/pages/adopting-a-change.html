@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Deciding whether to adopt a change · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's advice on adopting a change: why the best trial in a study looks better than it is, how to rerun it, what reruns miss, and when a gain is worth the complexity.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/adopting-a-change.css">
+</head>
+<body data-page="pages/adopting-a-change.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 8 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <main id="content" class="page">
+
+    <header class="post-header">
+      <div class="post-kicker">Part 8 of 9 &middot; Around the loop</div>
+      <h1>Deciding whether to adopt a change</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">Playbook &middot; Adopting a change ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_adopt&amp;post=8">Is the gain bigger than the noise?</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_worth&amp;post=8">Is it worth the complexity?</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=8">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> The best score in a study is usually a bit lucky, so train both the winner and your baseline a few more times with new seeds before you believe the difference. If the gain holds up and is worth the extra complexity, adopt it, and if it doesn't, write down what you tried.</p>
+    </aside>
+
+    <p class="lede">Suppose we've just finished a study and made an isolation plot like the ones in <a href="reading-the-results.html#isolation">Part&nbsp;6</a>. One setting of weight decay comes out 0.15 points better than our baseline. It would be easy to add it to the training script and move on, but if we ran everything again tomorrow, would it still be better?</p>
+
+    <article class="post-body">
+
+      <section class="prose">
+      <figure class="schematic l-text" id="fig-gap" role="group" aria-labelledby="fig-gap-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 1</span>
+          <span class="fig-title" id="fig-gap-title">One setting looks better than the baseline</span>
+          <span class="chip">Schematic</span>
+        </figcaption>
+        <svg class="gap-svg" viewBox="0 0 470 276" role="img" aria-label="Best validation error for five values of weight decay. The fourth value is 0.15 points lower than the baseline, which uses no weight decay.">
+          <path class="gap-axis" d="M34 40V222H456"/>
+          <text x="6" y="22">best validation error at each setting</text>
+          <line class="gap-guide" x1="74" x2="352" y1="92" y2="92"/>
+          <circle class="gap-base" cx="74" cy="92" r="8"/>
+          <circle class="gap-dot" cx="158" cy="104" r="8"/>
+          <circle class="gap-dot" cx="242" cy="84" r="8"/>
+          <circle class="gap-new" cx="326" cy="164" r="8"/>
+          <circle class="gap-dot" cx="410" cy="112" r="8"/>
+          <path class="gap-mark" d="M344 92h8V164h-8"/>
+          <text class="gap-ink" x="360" y="150">0.15 points</text>
+          <text class="gap-base-text" x="84" y="72" text-anchor="middle">baseline</text>
+          <text class="gap-new-text" x="326" y="196" text-anchor="middle">looks better</text>
+          <text x="74" y="244" text-anchor="middle">0</text><text x="158" y="244" text-anchor="middle">0.01</text><text x="242" y="244" text-anchor="middle">0.03</text><text x="326" y="244" text-anchor="middle">0.1</text><text x="410" y="244" text-anchor="middle">0.3</text>
+          <text x="245" y="269" text-anchor="middle">weight decay</text>
+        </svg>
+        <p class="fig-caption">A sketch of an isolation plot for weight decay. Each point is the best of many trials at that setting, with the learning rate retuned every time.</p>
+      </figure>
+      </section>
+
+      <section class="prose" id="variance">
+        <h2>Where the noise comes from</h2>
+
+        <p>The Playbook's <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">section on adopting changes ↗</a> starts with this same problem, where a change looks better at first and the advantage disappears when the experiment is repeated. It groups the <dfn data-concept="variance-sources">reasons this can happen</dfn> into three kinds of variation:</p>
+        <ul>
+          <li><strong>Retraining.</strong> If you train the same configuration twice with different random seeds, you get two slightly different models. The seed controls the initialization, the order of the data, dropout, and augmentation, and even the order of parallel arithmetic can matter. The Playbook calls this training procedure variance, or <a data-concept="trial-variance" href="designing-a-study.html#trials">trial variance</a>.</li>
+          <li><strong>The search.</strong> If you repeat a whole study with a different set of random trials, you'll probably end up picking slightly different hyperparameters. This is <a data-concept="study-variance" href="#study-variance">study variance</a>.</li>
+          <li><strong>The data.</strong> A different split into training, validation, and test sets, or a new sample of data altogether, would also change the scores. The Playbook calls this data collection and sampling variance, which I'll shorten to <dfn data-concept="data-variance">data variance</dfn>.</li>
+        </ul>
+
+        <p>These effects can easily be as large as the improvements we're looking for. For a ResNet-50 on ImageNet, the Playbook suggests that retraining alone might move the validation error by around ±0.1%, on an error of about 23%. <cite data-ref="bouthillier2021">Bouthillier et al. (2021) <span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite> measured each source separately on five different tasks. The choice of data split mattered the most overall, and repeating the hyperparameter search mattered about as much as changing the initialization. For a small VGG network on CIFAR-10, the initialization by itself gave a standard deviation of about 0.23 points, going by their Figure 1.</p>
+
+        <p>It's tempting to reach for a statistical test that compares the two trained models on the same validation examples. That kind of test tells you whether these two particular models are different, and with a large validation set they often are. As the Playbook points out, even two runs of the <em>same</em> configuration can come out significantly different, so passing the test doesn't mean that the change is what helped.</p>
+      </section>
+
+      <section class="prose" id="luck">
+        <h2>Why the best trial looks better than it is</h2>
+
+        <p>There is a second problem, which comes from how we found the candidate in the first place. We measured many settings and then chose the one with the best score, and a score can be good because the setting is good or because the seed was. When we pick the lowest number out of a long list, we tend to get a bit of both.</p>
+
+        <p>The easiest way to see this is to take the first reason away completely. In <a href="#fig-luck" class="figref">Figure 2</a>, every setting is exactly as good as every other, so whichever one wins has won by luck. We then train the winner five more times and see what happens to its score.</p>
+
+        <figure class="fig l-wide is-live" id="fig-luck" role="group" aria-labelledby="fig-luck-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 2</span>
+            <span class="fig-title" id="fig-luck-title">The winning score falls back when we rerun it</span>
+            <span class="chip toy">Live simulation</span>
+          </figcaption>
+          <div class="luck-stage"></div>
+          <p class="luck-says" aria-live="polite"></p>
+          <div class="luck-controls"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Twenty settings with the same true error of 23.00 are trained once each, with a seed-to-seed standard deviation of 0.1 points. Over many studies, the lowest score averages about 22.81, while five reruns of the winner average about 23.00.</p></noscript>
+          <p class="fig-caption">A simulated study in which every setting has a true validation error of 23.00 and only the random seed makes the scores differ. The lowest score (orange) is picked, and that setting is then trained five more times (blue). The study is repeated 40 times in total. You can drag the slider to go back over any part of it, or change how many settings are in each study.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>Each score is $23 + 0.1 z$, where $z$ is a standard normal random number, so the seed-to-seed standard deviation is 0.1 points. The blue average uses only the five new runs and leaves out the winning one. The random seeds were chosen so that the first study you see is a typical one. The other 39 are whatever came next.</p>
+          </details>
+        </figure>
+
+        <p>The reruns land around the true error because nothing about them was selected. The winning score sits below it almost every time, and by more when there are more settings to choose from. With 5 settings the winner looks about 0.1 points better than it really is, and with 50 it looks more than 0.2 points better. Our 0.15-point gain is well within reach of luck alone if the seeds are this noisy.</p>
+
+        <p>In a real study the settings aren't all equally good, and the ones that really are better have a head start, so the luck plays a smaller role. If the true errors of 20 settings have a standard deviation of 0.05 points, for example, the winner in this simulation looks about 0.17 points too good, compared to 0.19 when they're all tied. It rarely goes away entirely, because the top few trials in a study are often close to each other.</p>
+
+        <details class="math-aside"><summary>How much luck to expect</summary>
+          <p>Suppose setting $k$ has true error $L_k$ and we observe $Y_k = L_k + \varepsilon_k$, where the seed noise $\varepsilon_k$ averages to zero. The minimum is a concave function, so Jensen's inequality gives</p>
+          <p>$$\mathbb{E}\Big[\min_k Y_k\Big] \;\le\; \min_k \mathbb{E}[Y_k] \;=\; \min_k L_k .$$</p>
+          <p>In words, the best observed score is on average at least as good as the best setting really is. If $K$ settings all have the same true error $L$ and the noise is Gaussian with standard deviation $\sigma$, the expected minimum is exactly $L - m_K \sigma$, where $m_K$ is the expected maximum of $K$ standard normal draws.</p>
+          <div class="scroll"><table class="data">
+            <thead><tr><th scope="row">$K$</th><td>2</td><td>5</td><td>10</td><td>20</td><td>50</td></tr></thead>
+            <tbody><tr><th scope="row">$m_K$</th><td>0.56</td><td>1.16</td><td>1.54</td><td>1.87</td><td>2.25</td></tr></tbody>
+          </table></div>
+          <p>With $\sigma = 0.1$ points and 20 settings, this works out to 0.19 points of luck.</p>
+        </details>
+      </section>
+
+      <section class="prose" id="reruns">
+        <h2>Rerunning the winner and the baseline</h2>
+
+        <p>To find out, we can train the same configuration again. The Playbook suggests running the best trial several times before adopting a change, in order to see how much its score moves from one seed to the next. The Playbook doesn't spell out the details, but here is how I'd set that up:</p>
+        <ol>
+          <li><strong>Run both sides.</strong> Train the candidate <em>and</em> the baseline, using the same number of new runs for each. Three to five is a reasonable place to start.</li>
+          <li><strong>Leave out the runs you selected.</strong> The winning trial is the reason we're looking at this candidate, so its score is already known to be on the lucky side. Averaging it together with four new runs would shrink the luck to a fifth of its size, but wouldn't remove it. If the baseline was also the best of many trials, leave out that run too.</li>
+          <li><strong>Change every seed.</strong> Initialization, data order, dropout, and augmentation should all be different in each run. Changing only the initialization will make the results look more repeatable than they are <cite data-ref="bouthillier2021"><span class="cit-num"><a href="#ref-bouthillier2021">[1]</a></span></cite>.</li>
+          <li><strong>Save some budget for this.</strong> Two configurations with five runs each comes to 10 trials, so if you can afford 100 trials in total, plan the study around 90.</li>
+        </ol>
+
+        <p>You don't need to do this for every small tweak. The Playbook says that it's usually enough to measure the trial variance again after a major change to the pipeline, and that for some applications it costs too much to be worth it. If you already know how much your runs vary, even one or two new runs of each configuration can tell you whether a big gain is real. If you can't afford any, you can still go ahead with the change, as long as you remember that the gain hasn't been checked.</p>
+
+        <h3 id="how-big">How big does the gain need to be?</h3>
+
+        <p>Once we have the new runs, we average each group and look at the gap between the two averages. That gap has some noise in it as well, because a different set of seeds would have given slightly different averages. The typical size of that wobble is called the <strong>standard error</strong> of the gap, and we can estimate it from how spread out the runs are:</p>
+        <p>$$\text{gap} = \bar{L}_{\text{b}} - \bar{L}_{\text{c}}, \qquad \mathrm{SE} = \sqrt{\frac{s_{\text{b}}^2}{N_{\text{b}}} + \frac{s_{\text{c}}^2}{N_{\text{c}}}} .$$</p>
+        <p>Here $\bar{L}_{\text{b}}$ and $\bar{L}_{\text{c}}$ are the average errors of the baseline and the candidate, $s_{\text{b}}$ and $s_{\text{c}}$ are the standard deviations of their runs, and $N_{\text{b}}$ and $N_{\text{c}}$ are how many runs each one has. The standard error is large when the runs disagree with each other, and it shrinks as we add more of them.</p>
+
+        <p>A common rule of thumb is to take a gain seriously once it's about twice its standard error. If the two configurations were really the same, seeds alone would produce a gap that large, in one direction or the other, about one time in twenty. That assumes we know the spread between seeds, though. If we have to estimate it from three to five runs of each, it's closer to one time in ten, so I'd be a bit more careful with anything near the line. The Playbook doesn't give a threshold, and there's nothing special about the number two. <a href="#fig-gain" class="figref">Figure 3</a> shows what it means in practice.</p>
+
+        <figure class="fig l-text is-live" id="fig-gain" role="group" aria-labelledby="fig-gain-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 3</span>
+            <span class="fig-title" id="fig-gain-title">Smaller gains need many more runs</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="adopt-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With a seed-to-seed standard deviation of 0.1 points, a gain has to be 0.28 points to reach two standard errors with one new run of each configuration, 0.20 with two, 0.13 with five, 0.09 with ten, and 0.06 with twenty.</p></noscript>
+          <p class="fig-caption">The curve is the gain that equals two standard errors, and the shaded area below it is where a gain is hard to tell apart from noise. Move the sliders to match your own runs.</p>
+        </figure>
+
+        <p>With a spread of 0.1 points and one new run of each configuration, we would have to measure a gain of 0.28 points before we could tell it apart from the noise. With five runs, 0.13 points is enough, so a gain of 0.15 would just about make it. After that it gets expensive quickly. Half the gain takes four times as many runs, so confirming an improvement of a few hundredths of a point is out of reach for most projects. Luck works in both directions, too, and a real gain that sits right on the curve will come out below it about half of the time. If you're planning your runs in advance, I'd do about twice as many as the figure says.</p>
+
+        <details class="math-aside"><summary>Very few runs, and sharing seeds</summary>
+          <p>If each configuration has $N$ runs with the same standard deviation $\sigma$, the standard error of the gap is $\sigma\sqrt{2/N}$, and the curve in <a href="#fig-gain" class="figref">Figure 3</a> is twice this. It assumes that we know $\sigma$. When we estimate it from only a handful of runs, the estimate is itself noisy and the cutoff should be a little higher. With five runs of each configuration, for example, the usual 5% cutoff from a $t$-test is about 2.3 standard errors instead of 2.</p>
+          <p>You can sometimes get more out of the same number of runs by pairing them, so that run $k$ of the candidate and run $k$ of the baseline share a data order or a data split. We then look at the difference $d_k$ within each pair and use $\mathrm{SE} = s_d/\sqrt{N}$, where $s_d$ is the standard deviation of those differences. If the shared seed makes both runs better or worse together, part of the noise cancels. If it doesn't, pairing won't help.</p>
+        </details>
+      </section>
+
+      <section class="prose" id="study-variance">
+        <h2>What reruns can't tell you</h2>
+
+        <p>Reruns answer a narrow question, which is whether <em>this</em> configuration is better than <em>that</em> one. They keep the hyperparameters fixed, so they can't tell us how much of the gap came from the search that found those hyperparameters. Maybe the 20 learning rates we tried with weight decay happened to include a very good one, while the 20 we tried without it just missed. Every rerun would then repeat that same piece of good fortune.</p>
+
+        <p>To see this source of variation we'd have to repeat the whole study, as in <a href="#fig-repeat" class="figref">Figure 4</a>. The five reruns of our winner agree nicely with each other, but another study would have picked a different winner, and its reruns would agree nicely around a different number.</p>
+
+        <figure class="fig l-text is-live" id="fig-repeat" role="group" aria-labelledby="fig-repeat-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 4</span>
+            <span class="fig-title" id="fig-repeat-title">Reruns miss the luck of the search</span>
+            <span class="chip toy">Toy model</span>
+          </figcaption>
+          <div class="adopt-stage"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Five reruns of one study's winner lie within a few tenths of a point of each other. The average scores of the winners from eight repeats of the study are spread over about 0.8 points.</p></noscript>
+          <p class="fig-caption">Simulated validation errors for the winners of eight repeats of the same study. Each row is one study, each dot is one training run of its winner, and the orange ticks show the average of each repeat. The seed-to-seed standard deviation is 0.1 points and the study-to-study standard deviation is 0.3 points.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>Both are loosely based on the Playbook's ResNet-50 example. The 0.1 is its "around +/- 0.1%" for retraining, which I've read as a standard deviation. The 0.3 comes from its <a href="https://github.com/google-research/tuning_playbook#how-many-trials-are-needed-to-get-good-results-with-quasi-random-search" target="_blank" rel="noopener">box plot of simulated studies ↗</a>, where the middle half of the 20-trial studies covers about 0.4 points as read off the plot. That corresponds to a standard deviation of 0.3 if the spread is Gaussian, which is only roughly true.</p>
+          </details>
+        </figure>
+
+        <p>How much this matters depends on what you want to say. If you just need a good configuration to build on, the one you have is the one you'll be using, and reruns measure the right thing. If you want to say that weight decay helps on this problem, you're making a claim about what happens after tuning, and the luck of the search is part of that. The Playbook makes the same distinction, and notes that study variance can be larger or much smaller than trial variance depending on the search space and the number of trials.</p>
+
+        <p>For the broader claim, the most direct check is to repeat both searches with new random trials and see whether the gain is still there. If that's too expensive, it helps to make sure that both sides got the same number of trials and that neither best trial is at the <a href="reading-the-results.html#boundaries">edge of its search space</a>. Reruns also can't tell you about data variance, since every run is scored on the same validation set. That would take new splits or new data.</p>
+      </section>
+
+      <section class="prose" id="adopt">
+        <h2>Deciding whether the gain is worth it</h2>
+
+        <p>After all of this, we still won't be certain, and the Playbook says that waiting for certainty "isn't the right answer either". Its rule for <dfn data-concept="adoption">adopting a change</dfn> is fairly relaxed:</p>
+
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#determining-whether-to-adopt-a-training-pipeline-change-or-hyperparameter-configuration" target="_blank" rel="noopener">on adopting a change ↗</a></span>
+          <p>if a new hyperparameter point (or other change) gets a better result than the baseline (taking into account the retrain variance of both the new point and the baseline as best we can), then we probably should adopt it as the new baseline for future comparisons.</p>
+        </blockquote>
+
+        <p>This makes sense because an adopted change just becomes the starting point for the next round of experiments, and we can always take it out again later. If we adopt something that doesn't really help, we carry around a setting that we didn't need. If we refuse everything that isn't proven beyond doubt, we give up a lot of small improvements that would have added up.</p>
+
+        <p>The Playbook adds one condition, which is that the improvement should outweigh any complexity it brings. Some changes cost almost nothing, like a different value for a hyperparameter that you were already setting. Others keep costing you something for as long as they're in the code:</p>
+        <ul>
+          <li>a new hyperparameter that has to be retuned in later studies,</li>
+          <li>slower training steps or higher memory use, which means fewer trials for the same budget,</li>
+          <li>another branch in the code that has to be tested and maintained.</li>
+        </ul>
+
+        <p>There's no formula for weighing these against a gain in validation error, but it helps to decide on the smallest gain you'd care about before you look at the results. For a change that adds a hyperparameter and slows down training by 20%, a gain of 0.05 points probably isn't worth it even if you could prove that it was real. The same reasoning works in the other direction for changes that make things simpler. If removing a component doesn't make the results noticeably worse, I'd remove it.</p>
+
+        <p>Sometimes the answer is just unclear, with a gain that's larger than the standard error but not by much. If it would be worth having, run the extra seeds. Decide how many ahead of time, since adding runs one by one until the gap looks good is another way of picking a lucky result. If it's not worth the extra runs, keep the baseline and note that the question is still open.</p>
+
+        <h3 id="null">Writing down what didn't work</h3>
+
+        <p>When a change doesn't make it, it's easy to delete the branch and forget about it. A few months later somebody has the same idea and runs the same study again. A short note is enough to avoid this. The Playbook doesn't cover it in this section, but I'd include:</p>
+        <ul>
+          <li>what was changed, and the baseline it was compared with,</li>
+          <li>the ranges that were searched and the number of trials,</li>
+          <li>the gap, its standard error, and the number of new runs,</li>
+          <li>why it was dropped, and what would make it worth trying again.</li>
+        </ul>
+        <p>The standard error is important here because "no improvement" can mean two different things. A gap of 0.01 ± 0.03 points tells us that any gain is probably too small to care about. A gap of 0.01 ± 0.30 points tells us very little, and the idea may deserve another look with more runs.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Let's go back to weight decay, this time with actual numbers. Suppose we have an image classifier with no weight decay, and we've tested five values of it with 20 learning rates each. The best trial without weight decay has a validation error of 23.10%, and the best trial at a weight decay of 0.1 has 22.85%. (All of the numbers in this example are made up.)</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Two single trials on an axis of validation error. The candidate at 22.85 is 0.25 points below the baseline at 23.10."><path class="ax" d="M8 112H228"/><circle class="pt-old" cx="133.1" cy="70" r="5"/><circle class="pt" cx="38.8" cy="70" r="5"/><path class="ax" d="M38.8 92v5H133.1v-5"/><text x="85.94999999999999" y="88" text-anchor="middle">0.25</text><text x="133.1" y="52" text-anchor="middle">baseline</text><text class="t-ln" x="42.8" y="52" text-anchor="middle">candidate</text><text x="118" y="129" text-anchor="middle">validation error</text></svg><h3>Can we trust a gain of 0.25 points?</h3>
+            <p>Not from these two scores. Each one is the best of 20 trials, and we then picked the best of five settings, so there has been plenty of opportunity for luck. We held back part of our budget for this, so we can afford <a href="#reruns">five new runs</a> of each configuration.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Five new runs of each configuration. The candidate runs average 23.02 and the baseline runs average 23.16, with a little overlap."><path class="ax" d="M8 112H228"/><circle class="pt-old" cx="174.5" cy="40" r="5"/><circle class="pt-old" cx="114.2" cy="40" r="5"/><circle class="pt-old" cx="155.7" cy="40" r="5"/><circle class="pt-old" cx="136.8" cy="40" r="5"/><circle class="pt-old" cx="197.2" cy="40" r="5"/><path class="ax" d="M155.7 29V51"/><circle class="pt" cx="87.8" cy="90" r="5"/><circle class="pt" cx="129.3" cy="90" r="5"/><circle class="pt" cx="69.0" cy="90" r="5"/><circle class="pt" cx="118.0" cy="90" r="5"/><circle class="pt" cx="110.5" cy="90" r="5"/><path class="ax" d="M102.9 79V101"/><text x="8" y="20">baseline, 5 new runs</text><text class="t-ln" x="8" y="70">candidate, 5 new runs</text><text x="118" y="129" text-anchor="middle">validation error</text></svg><h3>Does it survive the reruns?</h3>
+            <p>Leaving out the two original trials, the baseline averages 23.16 and the candidate averages 23.02. The gain has dropped from 0.25 to 0.14 points, with a <a href="#how-big">standard error</a> of 0.05. That's almost three standard errors, so it's unlikely to be just the seeds.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="A balance with a gain of 0.14 points on the lower side and one more hyperparameter on the higher side."><path class="ln" d="M44 74L192 46"/><path class="ax" d="M118 60V108M92 108H144"/><circle class="pt" cx="44" cy="60" r="11"/><circle class="pt-old" cx="192" cy="38" r="6"/><text class="t-ln" x="8" y="96">0.14 points</text><text x="228" y="20" text-anchor="end">one hyperparameter</text></svg><h3>Is it worth keeping?</h3>
+            <p>Weight decay is already built into the optimizer and doesn't slow down training. The <a href="#adopt">cost</a> is one more hyperparameter to think about in later studies, which seems fair for 0.14 points. We adopt it and record the new baseline as 23.02, since the 22.85 came from a run we had picked for being low.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="A gain of 0.03 points with a standard error of 0.05, drawn as a dot with a bar that crosses the line for no gain."><path class="ax" d="M8 112H228M100 26V112"/><path class="old" d="M85 70H170"/><circle class="pt-old" cx="127.5" cy="70" r="6"/><text x="100" y="18" text-anchor="middle">no gain</text><text x="127" y="54" text-anchor="start">0.03 ± 0.05</text><text x="118" y="129" text-anchor="middle">gain (points)</text></svg><h3>What about the change that didn't help?</h3>
+            <p>In the same round we also tried a stronger augmentation, which made each step 20% slower. Its five new runs were better than the old baseline by 0.03 ± 0.05 points. We leave it out and <a href="#null">write down</a> the gap, the ranges we searched, and that it might be worth another try if we ever train for longer.</p></li>
+        </ol>
+
+        <p>The gain only survived because the runs were fairly consistent. With three times as much variation from seed to seed, 0.14 points would have been less than one standard error, and we would have needed many more runs or kept the baseline. The conclusion also depends on what we want to say. These reruns are enough to start using this configuration, but they don't show that weight decay helps in general. If separate studies differ by 0.3 points, as in <a href="#fig-repeat" class="figref">Figure 4</a>, the gap between two of them has a standard error of about $\sqrt{2} \times 0.3 \approx 0.42$ points, which is far bigger than the gain. To make that claim, we'd have to <a href="#study-variance">repeat the searches</a>.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>This is the last step in each round of tuning. Whatever we decide, we go back to <a href="designing-a-study.html">designing the next study</a> with either a new baseline or a note about what didn't work, until it's time to <a href="finishing-up.html">finish the project</a>.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 8 on the tuning process flowchart</strong>
+            Start from the question about whether the gain is bigger than the noise, and follow either branch.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=d_adopt&amp;post=8">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023)&nbsp; <span class="cit-num"><a href="#ref-playbook">[2]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-bouthillier2021">Xavier Bouthillier, Pierre Delaunay, Mirko Bronzi, Assya Trofimov, Brennan Nichyporuk, Justin Szeto, Nazanin Mohammadi Sepahvand, Edward Raff, Kanika Madan, Vikram Voleti, Samira Ebrahimi Kahou, Vincent Michalski, Tal Arbel, Chris Pal, Gael Varoquaux, Pascal Vincent (2021). <a href="https://arxiv.org/abs/2103.03098" target="_blank" rel="noopener">Accounting for Variance in Machine Learning Benchmarks</a>. Proceedings of Machine Learning and Systems (MLSys 2021).</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/training-instabilities.html"><small>&larr; Previous Post</small>Finding and fixing training instabilities</a><a class="next" href="../pages/finishing-up.html"><small>Next Post &rarr;</small>Finishing a project</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/adopting-a-change-rerun.js"></script>
+  <script src="../js/figures/adopting-a-change-charts.js"></script>
+</body>
+</html>

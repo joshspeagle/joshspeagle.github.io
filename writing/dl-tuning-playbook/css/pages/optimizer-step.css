@@ -1,0 +1,54 @@
+/* optimizer-step.css: styles for the figures in Workshop A (what an optimizer step does). */
+
+.os-stage svg { display: block; max-width: 100%; }
+.os-stage text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); }
+#fig-gd-step .os-stage text { paint-order: stroke; stroke: var(--surface-2); stroke-width: 6px; stroke-linejoin: round; }
+.os-stage .os-t-blue { fill: var(--model-label); font-weight: 600; }
+.os-stage .os-t-orange { fill: var(--third-label); font-weight: 600; }
+
+/* the valley */
+.os-ground { fill: var(--surface-2); }
+.os-contour { fill: none; stroke: var(--context); stroke-width: 1; opacity: 0.6; }
+.os-min { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.os-want { fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-dasharray: 3 6; stroke-linecap: round; }
+.os-first { fill: none; stroke: var(--model); stroke-width: 3.5; stroke-linecap: round; }
+.os-first-head { fill: var(--model); }
+.os-start { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+
+/* the three runs */
+.os-lane { --c: var(--model); --ct: var(--model-label); }
+.os-momentum { --c: var(--fourth); --ct: var(--fourth-label); }
+.os-adam { --c: var(--third); --ct: var(--third-label); }
+.os-stage .os-name { fill: var(--ct); font-size: 15px; font-weight: 600; }
+.os-trail { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; opacity: 0.75; }
+.os-marks { fill: none; stroke: var(--c); stroke-width: 5; stroke-linecap: round; }
+.os-ball { fill: var(--c); stroke: var(--paper); stroke-width: 2; }
+.os-says { min-height: 3.5em; }
+#fig-three-rules .player { display: flex; gap: 14px; align-items: center; }
+#fig-three-rules .player-btn { min-width: 104px; }
+#fig-three-rules .player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+
+/* steps needed against learning rate */
+.os-grid { stroke: var(--ink-3); opacity: 0.25; }
+.os-c-sgd, .os-c-adam, .os-before { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.os-c-sgd { stroke: var(--model); }
+.os-c-adam { stroke: var(--third); }
+.os-before { stroke: var(--context); stroke-width: 2; stroke-dasharray: 5 5; }
+.os-b-sgd { fill: var(--model); stroke: var(--paper); stroke-width: 2; }
+.os-b-adam { fill: var(--third); stroke: var(--paper); stroke-width: 2; }
+#fig-update-rules .ctl { max-width: 420px; }
+
+/* nested optimizers */
+.os-nest { max-width: 560px; margin: 6px auto 4px; }
+.os-box { border: 2px solid var(--c); border-radius: 10px; background: var(--surface); padding: 12px 16px 14px; }
+.os-box p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: var(--ink-2); }
+.os-box strong { color: var(--ct); }
+.os-box .os-box { margin-top: 10px; }
+
+/* second line color in the worked example */
+.worked-run .ln-2 { fill: none; stroke: var(--third); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.worked-run .pt-2 { fill: var(--third); }
+.worked-run text.t-2 { fill: var(--third-label); }
+
+#fair-comparison table { margin-bottom: 1.6rem; }
+.os-later { fill: none; stroke: var(--model); stroke-width: 1.3; opacity: 0.55; stroke-linejoin: round; }

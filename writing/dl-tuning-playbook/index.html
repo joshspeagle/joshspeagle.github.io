@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="../../assets/css/tokens.css">
   <link rel="stylesheet" href="../../assets/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../../assets/blog/css/diagram-map.css">
   <link rel="stylesheet" href="css/pages/index.css">
 </head>
 <body data-page="index.html" data-root="">
@@ -19,167 +20,170 @@
 
   <main id="content" class="page">
     <header class="post-header index-header">
-      <div class="post-kicker">A series in nine parts</div>
+      <div class="post-kicker">A series in nine parts and two workshops</div>
       <h1>Notes on the Deep Learning Tuning Playbook</h1>
       <div class="post-meta">
         <span>Josh Speagle</span>
         <span class="sep"></span>
         <span>Written with Claude &amp; Gemini</span>
         <span class="sep"></span>
-        <span>Published November 22, 2026 (updated December 8, 2026)</span>
+        <span>Updated December 22, 2026</span>
         <span class="sep"></span>
         <span><a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">The Playbook on GitHub ↗</a></span>
       </div>
     </header>
 
     <article class="post-body">
-      <section class="prose index-intro" id="about">
+      <section class="prose index-intro" id="intro">
         <p class="lede">
           A while back, Chris Shallue pointed me to Google Research's <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener"><em>Deep Learning Tuning Playbook</em></a>, a practical guide to systematic hyperparameter tuning that he co-authored with Varun Godbole, George Dahl, Justin Gilmer, and Zachary Nado. I'd been meaning to sit down with it ever since, and once I finally did, I realized the best way to understand why each rule works was to put the ideas into my own words and build small visual explainers around them.
         </p>
         <p>
-          Part of what drew me to the Playbook is something I've missed since the earlier days of machine learning. Back then, one of my favorite resources was <a href="https://scikit-learn.org/stable/machine_learning_map.html" target="_blank" rel="noopener">Scikit-learn's algorithm cheat sheet</a>, a clean flowchart for navigating a wide zoo of specialized models.<span class="sidenote">If you trained classical ML models in the 2010s, you probably had that Scikit-learn chart taped up mentally (or literally next to your desk). Picking between Ridge, Lasso, SVM, and Random Forest had a clean map; figuring out why a neural net stalled still mostly lives in folklore and group Slack threads.</span> Today a handful of general-purpose architectures cover most tasks, so the hard part has shifted from picking a model family to running the experimental process that trains it well. There hasn't been an equivalent visual guide for designing tuning experiments, diagnosing failures, and building intuition over a project. As I read through the Playbook, it struck me that its advice maps onto that exact kind of flowchart, and building that diagram ended up being the heart of this project.
+          As I read through it, I realized that a lot of its advice fits together as a flowchart. The <a href="pages/flowchart.html">tuning flowchart</a> starts from wherever you are in a project and asks a series of questions to work out what to do next, and each box links to the post that explains it. If you'd like to read everything in order, <a href="pages/the-tuning-loop.html">Part&nbsp;1</a> is the place to start, and the <a href="#series">full list of posts</a> is further down.
         </p>
-        <p>
-          These notes also grew out of working on and off on a conceptual deep learning textbook. When you spend enough time training neural networks, you gradually build up a feel for which experiments to try, why one change helped, and why another failed, yet that kind of intuition is notoriously hard to put down on paper. That's part of why training models still feels like a dark art even as the tooling gets easier.
-        </p>
-        <p>
-          When I talked through this project with my friend John Wu at the Space Telescope Science Institute, he said his biggest piece of advice for students is rigorous tracking, logging, and experimental design. That discipline matters even more now, when compute and AI tools make it effortless to launch endless runs without much oversight.<span class="sidenote">It's weirdly easy right now to spin up 40 overnight runs with an AI coding agent and wake up with a prettier validation number and zero idea what actually caused it. That feels productive in the moment, right up until you have to debug the next stage of the project.</span> You still need to run experiments with purpose, aimed at answering specific questions, so each round builds intuition. This series works through the Playbook's experimental loop, links back to the original sections throughout, and folds in lessons from my own experience.
-        </p>
-        <div class="index-actions">
-          <a class="index-btn is-primary" href="pages/flowchart.html">Open the tuning flowchart <span aria-hidden="true">→</span></a>
-          <a class="index-btn" href="pages/01-the-tuning-loop.html">Start with Part 1</a>
-          <a class="index-btn" href="#series">Browse all nine parts</a>
-        </div>
       </section>
 
-      <section class="prose" id="process">
-        <h2>The tuning process flowchart</h2>
-        <p>
-          At the center of these notes is a Scikit-learn-style interactive flowchart that ties the Playbook's experimental loop together. Pick the entry point that matches where your project stands, walk through the yes/no branches, and jump straight to the matching post whenever you need the reasoning behind a step.
-        </p>
-        <div class="flowchart-entries" aria-label="Flowchart entry points">
-          <a class="flowchart-entry-card" href="pages/flowchart.html?entry=setup">
-            <span class="flowchart-entry-kicker">Entry 1 · Parts 2, 3, 9</span>
-            <span class="flowchart-entry-title">Starting a new project</span>
-            <span class="flowchart-entry-desc">Check whether you have a working baseline, sweep batch sizes, and clear pipeline bottlenecks.</span>
-          </a>
-          <a class="flowchart-entry-card" href="pages/flowchart.html?entry=horizon">
-            <span class="flowchart-entry-kicker">Entry 2 · Part 7</span>
-            <span class="flowchart-entry-title">Deciding how long to train</span>
-            <span class="flowchart-entry-desc">Check whether you're compute-bound and pick step budgets and decay schedules that match.</span>
-          </a>
-          <a class="flowchart-entry-card" href="pages/flowchart.html?entry=round">
-            <span class="flowchart-entry-kicker">Entry 3 · Parts 1, 4, 6</span>
-            <span class="flowchart-entry-title">Planning a tuning round</span>
-            <span class="flowchart-entry-desc">Assign hyperparameter roles, choose quasi-random vs. Bayesian search, and set trial budgets.</span>
-          </a>
-          <a class="flowchart-entry-card" href="pages/flowchart.html?entry=debug">
-            <span class="flowchart-entry-kicker">Entry 4 · Parts 5, 6, 8</span>
-            <span class="flowchart-entry-title">Reading or debugging a study</span>
-            <span class="flowchart-entry-desc">Inspect training curves, fix instabilities, check search-space boundaries, and decide whether to adopt a change.</span>
-          </a>
-        </div>
-        <div class="flowchart-card">
-          <div class="flowchart-card-body">
-            <strong>Full-page interactive flowchart</strong>
-            View the entire map at once, walk any yes/no branch, and follow direct links into every post and Playbook section.
-          </div>
-          <a class="flowchart-card-btn" href="pages/flowchart.html">Open flowchart →</a>
-        </div>
+      <section class="flowchart-map-section index-map" id="process" aria-label="Interactive tuning process flowchart">
+        <div class="playbook-map is-fullpage"></div>
+        <p class="index-map-link"><a href="pages/flowchart.html">Open the flowchart on its own page</a></p>
       </section>
 
       <section class="prose" id="series">
-        <h2>The nine parts</h2>
+        <h2>All of the posts</h2>
         <p>
-          The series breaks the flowchart into nine posts across three acts. Read straight through if you want the full workflow, or jump to whichever act matches your current bottleneck (Part 1 introduces the shared vocabulary used throughout).
+          The nine parts follow the flowchart, so you can read them straight through or skip to the stage you're at. Part&nbsp;1 introduces the vocabulary that the others use. The two workshops go into more detail on topics that come up along the way, and you can leave them until you need them.
         </p>
 
         <div class="series-acts l-wide">
           <section class="series-act" id="act-1" aria-labelledby="act-1-title">
             <div class="series-act-head">
-              <span class="series-act-num">Act I</span>
-              <h3 id="act-1-title">Experimental method and setup</h3>
-              <p>How to run experiments you can trust, and the decisions made once at the start of a project.</p>
+              <span class="series-act-num">Start here</span>
+              <h3 id="act-1-title">An overview of the loop</h3>
+              <p>Why it helps to tune one question at a time.</p>
             </div>
             <ol class="series-posts">
-              <li><a class="series-post" href="pages/01-the-tuning-loop.html">
+              <li><a class="series-post" href="pages/the-tuning-loop.html">
                 <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5a11 11 0 1 1-10.4 7.4"/><path d="M5 6v6.6h6.6"/><circle cx="16" cy="16" r="2.5"/></svg>
                 <span class="series-post-num">Part 1</span>
                 <span class="series-post-title">Tuning a network one question at a time</span>
-                <span class="series-post-desc">The incremental tuning loop, scoring a run by its best checkpoint, and the roles that make comparisons fair.</span>
-              </a></li>
-              <li><a class="series-post" href="pages/02-starting-a-project.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 26V10l10-5 10 5v16"/><path d="M12 26v-8h8v8"/><path d="M3 26h26"/></svg>
-                <span class="series-post-num">Part 2</span>
-                <span class="series-post-title">Starting a new project</span>
-                <span class="series-post-desc">Why you should start with a proven architecture, a popular optimizer, and a deliberately simple first configuration.</span>
-              </a></li>
-              <li><a class="series-post" href="pages/03-batch-size.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="9" height="9" rx="1.5"/><rect x="18" y="6" width="9" height="9" rx="1.5"/><rect x="5" y="19" width="9" height="9" rx="1.5"/><rect x="18" y="19" width="9" height="9" rx="1.5"/></svg>
-                <span class="series-post-num">Part 3</span>
-                <span class="series-post-title">Choosing the batch size</span>
-                <span class="series-post-desc">How batch size controls training speed and cost, and how hardware limits and gradient noise bound the useful range.</span>
+                <span class="series-post-desc">The Playbook's four-step loop, and how to make a comparison between two settings fair.</span>
               </a></li>
             </ol>
           </section>
 
           <section class="series-act" id="act-2" aria-labelledby="act-2-title">
             <div class="series-act-head">
-              <span class="series-act-num">Act II</span>
-              <h3 id="act-2-title">Running, reading, and deciding</h3>
-              <p>How to place the trials in a round of experiments, check what comes back, and decide what to keep.</p>
+              <span class="series-act-num">Before the loop</span>
+              <h3 id="act-2-title">Setting up</h3>
+              <p>The choices you make once, before any tuning.</p>
             </div>
-            <ol class="series-posts" start="4">
-              <li><a class="series-post" href="pages/04-searching-the-space.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="24" height="24" rx="2"/><circle cx="10" cy="21" r="1.6"/><circle cx="21" cy="9" r="1.6"/><circle cx="15" cy="14" r="1.6"/><circle cx="23" cy="22" r="1.6"/><circle cx="8" cy="10" r="1.6"/></svg>
+            <ol class="series-posts">
+              <li><a class="series-post" href="pages/starting-a-project.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 26V10l10-5 10 5v16"/><path d="M12 26v-8h8v8"/><path d="M3 26h26"/></svg>
+                <span class="series-post-num">Part 2</span>
+                <span class="series-post-title">Starting a new project</span>
+                <span class="series-post-desc">Picking a model, an optimizer and a first configuration, and checking that everything works before you start tuning.</span>
+              </a></li>
+              <li><a class="series-post" href="pages/batch-size.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="9" height="9" rx="1.5"/><rect x="18" y="6" width="9" height="9" rx="1.5"/><rect x="5" y="19" width="9" height="9" rx="1.5"/><rect x="18" y="19" width="9" height="9" rx="1.5"/></svg>
+                <span class="series-post-num">Part 3</span>
+                <span class="series-post-title">Choosing the batch size</span>
+                <span class="series-post-desc">Why the batch size mostly sets how fast you train, and how to find the fastest one your hardware can use.</span>
+              </a></li>
+              <li><a class="series-post" href="pages/how-long-to-train.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="17" r="11"/><path d="M16 10v7l5 3"/><path d="M13 3h6"/></svg>
                 <span class="series-post-num">Part 4</span>
-                <span class="series-post-title">Where to put your trials, and how many to run</span>
-                <span class="series-post-desc">Grid, random, and quasi-random search, when Bayesian optimization fits, and how many trials a study needs.</span>
-              </a></li>
-              <li><a class="series-post" href="pages/05-reading-the-results.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 4v24h24"/><path d="M8 9c3 9 6 13 10 13s6-2 8-4"/></svg>
-                <span class="series-post-num">Part 5</span>
-                <span class="series-post-title">Reading the results of a tuning study</span>
-                <span class="series-post-desc">Checking search-space boundaries and training curves before trusting the best trial, then comparing with isolation plots.</span>
-              </a></li>
-              <li><a class="series-post" href="pages/06-adopting-a-change.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4v24"/><path d="M6 10h20"/><path d="M6 10l-3 8h6z"/><path d="M26 10l-3 8h6z"/><path d="M11 28h10"/></svg>
-                <span class="series-post-num">Part 6</span>
-                <span class="series-post-title">Deciding whether to adopt a change</span>
-                <span class="series-post-desc">Seed-to-seed variation, re-running the best trial, and weighing a gain against the complexity it adds.</span>
+                <span class="series-post-title">How long to train</span>
+                <span class="series-post-desc">Choosing a number of training steps and a learning-rate schedule, with and without a limit on compute.</span>
               </a></li>
             </ol>
           </section>
 
           <section class="series-act" id="act-3" aria-labelledby="act-3-title">
             <div class="series-act-head">
-              <span class="series-act-num">Act III</span>
-              <h3 id="act-3-title">Dynamics, stability, and engineering</h3>
-              <p>How long to train, how to keep training stable, and the pipeline every round depends on.</p>
+              <span class="series-act-num">Around the loop</span>
+              <h3 id="act-3-title">Tuning in rounds</h3>
+              <p>Designing a study, reading it, fixing it when something goes wrong, and deciding what to keep.</p>
             </div>
-            <ol class="series-posts" start="7">
-              <li><a class="series-post" href="pages/07-training-horizon.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="17" r="11"/><path d="M16 10v7l5 3"/><path d="M13 3h6"/></svg>
-                <span class="series-post-num">Part 7</span>
-                <span class="series-post-title">How long to train</span>
-                <span class="series-post-desc">Setting the number of training steps, with and without a compute limit, and adjusting the learning-rate schedule to match.</span>
+            <ol class="series-posts">
+              <li><a class="series-post" href="pages/designing-a-study.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="24" height="24" rx="2"/><circle cx="10" cy="21" r="1.6"/><circle cx="21" cy="9" r="1.6"/><circle cx="15" cy="14" r="1.6"/><circle cx="23" cy="22" r="1.6"/><circle cx="8" cy="10" r="1.6"/></svg>
+                <span class="series-post-num">Part 5</span>
+                <span class="series-post-title">Designing a tuning study</span>
+                <span class="series-post-desc">Choosing the ranges, the search method and the number of trials for one round of tuning.</span>
               </a></li>
-              <li><a class="series-post" href="pages/08-training-instabilities.html">
+              <li><a class="series-post" href="pages/reading-the-results.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 4v24h24"/><path d="M8 9c3 9 6 13 10 13s6-2 8-4"/></svg>
+                <span class="series-post-num">Part 6</span>
+                <span class="series-post-title">Reading the results of a tuning study</span>
+                <span class="series-post-desc">What to check before you trust a study, and how to compare settings once you do.</span>
+              </a></li>
+              <li><a class="series-post" href="pages/training-instabilities.html">
                 <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 22h5l3-14 4 20 3-12 2 6h9"/></svg>
-                <span class="series-post-num">Part 8</span>
+                <span class="series-post-num">Part 7</span>
                 <span class="series-post-title">Finding and fixing training instabilities</span>
-                <span class="series-post-desc">Recognizing an unstable run, and how learning-rate warmup and gradient clipping let you train stably at a larger learning rate.</span>
+                <span class="series-post-desc">How to tell when unstable training is holding you back, and how warmup and gradient clipping help.</span>
               </a></li>
-              <li><a class="series-post" href="pages/09-pipeline-practice.html">
-                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h8v10H3zM21 11h8v10h-8z"/><path d="M11 16h10"/><path d="M17 13l3 3-3 3"/></svg>
+              <li><a class="series-post" href="pages/adopting-a-change.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4v24"/><path d="M6 10h20"/><path d="M6 10l-3 8h6z"/><path d="M26 10l-3 8h6z"/><path d="M11 28h10"/></svg>
+                <span class="series-post-num">Part 8</span>
+                <span class="series-post-title">Deciding whether to adopt a change</span>
+                <span class="series-post-desc">Working out whether a gain is bigger than the noise, and whether it's worth the extra complexity.</span>
+              </a></li>
+            </ol>
+          </section>
+
+          <section class="series-act" id="act-4" aria-labelledby="act-4-title">
+            <div class="series-act-head">
+              <span class="series-act-num">After the loop</span>
+              <h3 id="act-4-title">Finishing</h3>
+              <p>Turning what you learned into one final model.</p>
+            </div>
+            <ol class="series-posts">
+              <li><a class="series-post" href="pages/finishing-up.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 28V5"/><path d="M8 6h16l-4 5 4 5H8"/></svg>
                 <span class="series-post-num">Part 9</span>
-                <span class="series-post-title">Input pipelines, evaluation, checkpoints, and multi-host training</span>
-                <span class="series-post-desc">The engineering plumbing underneath every round: clearing input bottlenecks, evaluating and checkpointing reliably, tracking experiments, and handling batch normalization across hosts.</span>
+                <span class="series-post-title">Finishing a project</span>
+                <span class="series-post-desc">The final search, the long training runs, and using the test set once.</span>
+              </a></li>
+            </ol>
+          </section>
+
+          <section class="series-act" id="act-5" aria-labelledby="act-5-title">
+            <div class="series-act-head">
+              <span class="series-act-num">Workshops</span>
+              <h3 id="act-5-title">Extra detail</h3>
+              <p>Two longer looks at topics that come up along the way.</p>
+            </div>
+            <ol class="series-posts">
+              <li><a class="series-post" href="pages/optimizer-step.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 6c2 14 6 20 12 20s10-6 12-20"/><circle cx="9" cy="17" r="2"/><circle cx="16" cy="26" r="2"/></svg>
+                <span class="series-post-num">Workshop A</span>
+                <span class="series-post-title">What an optimizer step does</span>
+                <span class="series-post-desc">What SGD, momentum and Adam each do with a gradient, and why their learning rates aren't interchangeable.</span>
+              </a></li>
+              <li><a class="series-post" href="pages/pipeline-practice.html">
+                <svg class="series-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 11h8v10H3zM21 11h8v10h-8z"/><path d="M11 16h10"/><path d="M17 13l3 3-3 3"/></svg>
+                <span class="series-post-num">Workshop B</span>
+                <span class="series-post-title">Input pipelines, evaluation and checkpoints</span>
+                <span class="series-post-desc">Feeding the accelerator quickly enough, evaluating during training, and keeping the right checkpoints.</span>
               </a></li>
             </ol>
           </section>
         </div>
+      </section>
+
+      <section class="prose" id="about">
+        <h2>Why I wrote these notes</h2>
+        <p>
+          Part of what drew me to the Playbook is something I've missed since the earlier days of machine learning. Back then, one of my favorite resources was <a href="https://scikit-learn.org/stable/machine_learning_map.html" target="_blank" rel="noopener">Scikit-learn's algorithm cheat sheet</a>, which was a flowchart for finding your way around a wide zoo of specialized models.<span class="sidenote">If you trained classical ML models in the 2010s, you probably had that Scikit-learn chart taped up mentally (or literally next to your desk).</span> Today a handful of general-purpose architectures cover most tasks, so the hard part has shifted from picking a model to running the experiments that train it well. I hadn't come across a similar flowchart for that, so I tried to make one out of the Playbook's advice.
+        </p>
+        <p>
+          These notes also grew out of working on and off on a conceptual deep learning textbook. When you spend enough time training neural networks, you gradually build up a feel for which experiments to try, why one change helped, and why another failed, but that kind of intuition is hard to put down on paper. That's part of why training models can still feel like a dark art even as the tools get easier to use.
+        </p>
+        <p>
+          When I talked through this project with my friend John Wu at the Space Telescope Science Institute, he said his biggest piece of advice for students is rigorous tracking, logging, and experimental design. That matters even more now that AI tools make it so easy to launch lots of runs without much oversight.<span class="sidenote">It's weirdly easy right now to spin up 40 overnight runs with an AI coding agent and wake up with a better validation number and no idea what caused it.</span> You still need each round of experiments to answer a specific question, because that's how you build up an understanding of your problem.
+        </p>
       </section>
 
       <section class="prose" id="more">
@@ -190,7 +194,7 @@
   </main>
 
   <footer class="site-footer">
-    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue, and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
   </footer>
 
   <script src="../../assets/vendor/katex/katex.min.js"></script>
@@ -199,5 +203,7 @@
   <script src="js/refs.js"></script>
   <script src="js/concepts.js"></script>
   <script src="../../assets/blog/js/article.js"></script>
+  <script src="js/data/flowmap-data.js"></script>
+  <script src="../../assets/blog/js/flowmap.js"></script>
 </body>
 </html>

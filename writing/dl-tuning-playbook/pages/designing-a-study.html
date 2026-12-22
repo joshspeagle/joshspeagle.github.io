@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Designing a tuning study · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="How to plan a tuning study: choosing ranges and scales, splitting a limited number of trials, why quasi-random search beats a grid, and how many trials you need before the best one means something.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/designing-a-study.css">
+</head>
+<body data-page="pages/designing-a-study.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 5 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Part 5 of 9 &middot; Around the loop</div>
+      <h1>Designing a tuning study</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#why-use-quasi-random-search-instead-of-more-sophisticated-black-box-optimization-algorithms-during-the-exploration-phase-of-tuning" target="_blank" rel="noopener">Playbook &middot; Quasi-random search ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=p_space&amp;post=5">Set the ranges</a>
+        <a class="map-strip-step" href="flowchart.html?step=p_qrand&amp;post=5">Quasi-random search</a>
+        <a class="map-strip-step" href="flowchart.html?step=p_bo&amp;post=5">Bayesian opt.</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=5">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Pick a few candidates to compare, search the learning rate on a log scale, and spread your trials with quasi-random search instead of a grid. If only a few of your trials land near the good settings, the best result depends a lot on luck.</p>
+    </aside>
+
+    <p class="lede">
+      Say you've decided what you want to find out about your model, and you have enough compute to train it 40 times. Before launching anything, you have to decide which settings those 40 runs should use. A poor choice can leave you with 40 finished runs and no clear answer.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="study">
+        <h2>What goes into a study</h2>
+
+        <p>Suppose we want to know whether swapping one activation function for another makes our model better. We could train the model once with each and compare the two scores, but the new activation might simply prefer a different learning rate from the one we happened to be using. To compare them fairly, we need to train each version several times with different learning rates, and then compare the best result from each.</p>
+
+        <p>The Playbook calls a group of training runs like this a <dfn data-concept="study">study</dfn>, and each run in it is a trial. Answering one question can take several studies, and the simplest plan is a separate study for each candidate. In the language of <a href="the-tuning-loop.html#roles">Part&nbsp;1</a>, the activation is the scientific hyperparameter, because it's what we're asking about, and the learning rate is a nuisance hyperparameter, because we only tune it to keep the comparison fair.</p>
+
+        <p>Putting a study together means <a href="https://github.com/google-research/tuning_playbook#creating-a-set-of-studies" target="_blank" rel="noopener">making four choices ↗</a>:</p>
+
+        <ol>
+          <li>which hyperparameters will change from trial to trial,</li>
+          <li>what range of values each of them can take (together, these ranges make up the search space),</li>
+          <li>how many trials to run, and</li>
+          <li>how to pick the values that each trial will use.</li>
+        </ol>
+
+        <p>The first choice comes from the question you're asking, which Part&nbsp;1 covers, so we'll focus on the other three here.</p>
+      </section>
+
+      <section class="prose" id="ranges">
+        <h2>Choosing the ranges</h2>
+
+        <p>The learning rate is a good place to start, since it's the one you'll tune most often. If you don't know much about your problem, a reasonable learning rate could be anywhere from 0.00001 to 0.1, and the first instinct is to spread the trials evenly between those two numbers. But nine tenths of that range lies above 0.01, so nine tenths of the trials will end up there as well, as in <a href="#fig-scale" class="figref">Figure 1</a>.</p>
+
+        <figure class="schematic l-text" id="fig-scale" role="group" aria-labelledby="fig-scale-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 1</span>
+            <span class="fig-title" id="fig-scale-title">Where 20 trials end up on each scale</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="das-stage"></div>
+          <noscript class="fig-nojs"><p>Spacing 20 learning rates evenly between 0.00001 and 0.1 puts 18 of them above 0.01 and none below 0.001. Spacing them evenly in the logarithm puts 5 in every factor of ten.</p></noscript>
+          <p class="fig-caption">The same range covered by 20 trials in two ways. Even spacing never tries anything below 0.001, while even spacing in the logarithm gives every factor of ten the same number of trials.</p>
+        </figure>
+
+        <p>What matters for a learning rate is usually the ratio between two values. Going from 0.001 to 0.002 doubles the size of every step, and so does going from 0.01 to 0.02, so we'd like to treat those two changes as equally big. We can do this with a log scale, where we pick the exponent $u$ evenly between $-5$ and $-1$ and then train with</p>
+
+        <p>$$\eta = 10^{u} .$$</p>
+
+        <p>Every factor of 10, which I'll call a <dfn data-concept="decade">decade</dfn>, now gets the same share of the trials. This is standard practice, although the Playbook only hints at it by drawing its learning-rate plots on log axes. I'd use a log scale for anything that is positive and could plausibly vary by a factor of ten or more, such as the learning rate, the weight decay, or Adam's $\epsilon$. For momentum and Adam's $\beta_1$, the useful quantity is the distance from 1, because 0.9 and 0.99 average over about 10 and 100 steps. Putting $1 - \beta_1$ on a log scale takes care of that. A dropout rate can stay on an ordinary linear scale.</p>
+
+        <p>As for how wide to go, I'd center the range on the best value you already know and extend it by about a decade on each side. If you're starting from nothing, go wider. You don't have to get this exactly right, because a range that is too narrow leaves a clear sign afterwards, with the best trials bunched up against one end (<a href="reading-the-results.html#boundaries">Part&nbsp;6</a>).</p>
+      </section>
+
+      <section class="prose" id="budget">
+        <h2>Splitting up a limited number of trials</h2>
+
+        <p>If trials were free, we'd compare every candidate we could think of, over very wide ranges, with trials packed closely together. In practice we can only afford so many, and the Playbook describes <a href="https://github.com/google-research/tuning_playbook#striking-a-balance-between-informative-and-affordable-experiments" target="_blank" rel="noopener">three things that compete for them ↗</a>:</p>
+
+        <ul>
+          <li><strong>How many candidates you compare.</strong> More values of the scientific hyperparameter mean that you learn more from the study.</li>
+          <li><strong>How wide the ranges are.</strong> A wide range makes it more likely that a good setting for each candidate is somewhere inside.</li>
+          <li><strong>How densely you sample.</strong> Trials that are close together make it more likely that you actually find that good setting.</li>
+        </ul>
+
+        <p>With a fixed number of trials, getting more of one means giving up some of another. Say we have 48 trials and want to compare 3 candidates over 3 decades of learning rate. Each candidate gets 16 trials, or a bit more than 5 per decade. If we decide to compare 6 candidates instead, we're down to fewer than 3 per decade, and widening the range to 6 decades would have done exactly the same thing.</p>
+
+        <p><a href="#fig-window" class="figref">Figure 2</a> shows how this can go wrong for a single candidate with only five trials. When the range is too narrow, the best setting isn't in it, so no number of extra trials would help. When the range is too wide, the best setting is in there, but the trials are so far apart that they step right over it.</p>
+
+        <figure class="fig l-wide is-live" id="fig-window" role="group" aria-labelledby="fig-window-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 2</span>
+            <span class="fig-title" id="fig-window-title">Five trials spread over a range you choose</span>
+            <span class="chip toy">Interactive sketch</span>
+          </figcaption>
+          <div class="das-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Three sketches of the same loss curve with five evenly spaced trials. A range that is too narrow misses the lowest point, a range that is too wide steps over it, and a range in between has a trial close to the bottom.</p></noscript>
+          <p class="fig-caption">Validation loss against learning rate, with the range that we search shaded. The orange line is how far the best trial is from the lowest point on the curve. Drag either edge of the range, or use the sliders.</p>
+        </figure>
+
+        <p>Both of these mistakes can also make a comparison unfair. If one candidate's best learning rate falls outside the range, or happens to land in a gap between trials, that candidate will look worse than it really is. This is why I'd rather compare two candidates carefully than six candidates badly. You can always run another study for the ones you left out.</p>
+
+        <details class="math-aside"><summary>How much a gap can cost</summary>
+          <p>Suppose the validation loss near its lowest point is a parabola, $L = L_{\min} + c\,(u - u^*)^2$, where $u$ is the log of the learning rate in decades. If we spread $K$ trials evenly over $W$ decades, neighboring trials are $W/K$ apart, so the closest one is at most $W/(2K)$ away from the best value $u^*$. The most we can lose is therefore</p>
+          <p>$$c \left(\frac{W}{2K}\right)^{2} .$$</p>
+          <p>Doubling the number of trials cuts this by a factor of four, and so does halving the range, as long as the best value is still inside.</p>
+        </details>
+      </section>
+
+      <section class="prose" id="quasi-random">
+        <h2>What a grid wastes</h2>
+
+        <p>Now that we have ranges and a number of trials, we need to decide where to put them. The obvious choice is a <dfn data-concept="grid-search">grid</dfn>. With 16 trials and two hyperparameters, we can take four learning rates and four weight decays and try all 16 combinations. It looks thorough, since every combination gets tried.</p>
+
+        <p>But hyperparameters usually don't all matter equally. <cite data-ref="bergstra2012">Bergstra and Bengio (2012) <span class="cit-num"><a href="#ref-bergstra2012">[1]</a></span></cite> found that only a few of them really mattered on most of the datasets they looked at, and that which ones mattered changed from one dataset to the next. Suppose that the learning rate matters a lot here and the weight decay hardly matters at all. The four trials that share a learning rate will then all give nearly the same answer, which means that we've paid for 16 trials and only learned about four learning rates.</p>
+
+        <p>This gets worse quickly as we add hyperparameters. A grid with $k$ values for each of $d$ hyperparameters needs $k^d$ trials, so with four hyperparameters our 16 trials only allow two values of each. Going up to three values would take 81 trials. The Playbook considers a grid <a href="https://github.com/google-research/tuning_playbook#where-can-i-find-an-implementation-of-quasi-random-search" target="_blank" rel="noopener">acceptable in one or two dimensions ↗</a>, but not in more than that.</p>
+
+        <p>The simplest fix is <dfn data-concept="random-search">random search</dfn>, where every trial picks all of its values at random. No two trials will share a learning rate, so if the learning rate turns out to be the only thing that matters, we've tried 16 of them. We also don't need to know in advance which hyperparameter is the important one, because the same is true for all of them.</p>
+      </section>
+
+      <section class="prose" id="coverage">
+        <h2>Spreading trials out with quasi-random search</h2>
+
+        <p>Random search has its own problem, which is that random points aren't very evenly spread. Some of them land almost on top of each other while other parts of the range stay empty, and a good learning rate could be sitting in one of those empty parts. What we'd really like is a new value for every hyperparameter in every trial, like random search, with the values spread out evenly, like a grid.</p>
+
+        <p>This is what <dfn data-concept="quasi-random">quasi-random search</dfn> does. It places the trials using a low-discrepancy sequence, which is a list of points designed so that each new one lands in a part of the space that the earlier ones left open. The Playbook describes it as "jittered, shuffled grid search", and it's <a href="https://github.com/google-research/tuning_playbook#why-use-quasi-random-search-instead-of-more-sophisticated-black-box-optimization-algorithms-during-the-exploration-phase-of-tuning" target="_blank" rel="noopener">what the authors prefer ↗</a> while they're still exploring. <a href="#fig-shadows" class="figref">Figure 3</a> compares all three. Each trial drops a shadow onto the learning-rate axis, so the shadows show what we'd learn if the learning rate were the only thing that mattered.</p>
+
+        <figure class="fig l-wide is-live" id="fig-shadows" role="group" aria-labelledby="fig-shadows-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 3</span>
+            <span class="fig-title" id="fig-shadows-title">Sixteen trials and the learning rates they try</span>
+            <span class="chip toy">Live simulation</span>
+          </figcaption>
+          <div class="das-stage"></div>
+          <p class="das-says" aria-live="polite"></p>
+          <div class="player das-player"></div>
+          <noscript class="fig-nojs"><p>With 16 trials over two hyperparameters, a grid tries 4 different learning rates, and random and quasi-random search both try 16. The widest empty stretch covers 25% of the axis for the grid, 19% for random search, and 9% for quasi-random search.</p></noscript>
+          <p class="fig-caption">Trials arrive one at a time, and you can drag the slider to go back and forth. Where several shadows land on the same learning rate, they pile up. Both axes are on a log scale.</p>
+          <details class="fig-model"><summary>How this simulation works</summary>
+            <p>The points are computed in your browser and no model is trained. The grid has four values of each hyperparameter, placed at the middle of four equal intervals. The random points are uniform, and the quasi-random points are a scrambled Halton sequence with a random shift. The widest gap includes the empty stretches at the two ends of the axis, and it covers 25% of the axis for the grid, 19% for random search, and 9% for quasi-random search. For random search this changes from draw to draw, and we use one that is close to the median of 1,000 draws.</p>
+          </details>
+        </figure>
+
+        <p>You can stop a quasi-random search after any number of trials and still have points that are fairly evenly spread, and you can add more later without moving the ones you've already run, whereas a grid has to be finished to make sense.</p>
+
+        <p>The gain over random search is modest. In a simulation by Bergstra and Bengio, where the goal was to find a small target region in three or five dimensions, a low-discrepancy sequence beat random search by a few percentage points. They expected the advantage to disappear when there are many hyperparameters and few trials. If you don't have a quasi-random generator handy, the Playbook says that random search is a fine substitute that is "likely to be slightly less efficient". You probably do have one, though. The Playbook points to <a href="https://github.com/google/vizier" target="_blank" rel="noopener">Open-Source Vizier ↗</a>, and SciPy (<code>scipy.stats.qmc</code>) and Optuna (<code>QMCSampler</code>) have them too.</p>
+
+        <details class="math-aside"><summary>How the sequence knows where the gaps are</summary>
+          <p>The generators that the Playbook links to use a Halton sequence. For the first hyperparameter, write the trial number in binary and mirror the digits around the decimal point. Trial 1 is $1$, which becomes $0.1$ in binary, or $1/2$. Trial 2 is $10$, which becomes $0.01$, or $1/4$, and trial 3 is $11$, which becomes $0.11$, or $3/4$. The next four trials land at $1/8$, $5/8$, $3/8$, and $7/8$, so each round fills in the middle of the gaps left by the one before.</p>
+          <p>The second hyperparameter does the same thing in base 3, the third in base 5, and so on through the primes. In practice the digits are also scrambled and all of the points are shifted by a random amount, which is the kind of sequence the Playbook recommends. <cite data-ref="bousquet2017">Bousquet et al. (2017) <span class="cit-num"><a href="#ref-bousquet2017">[2]</a></span></cite> tested several like it and recommended a scrambled and shifted version of a close relative called the Hammersley sequence. The smaller bases fill in faster, so it makes sense to give base 2 to the hyperparameter that you expect to matter the most, which is usually the learning rate.</p>
+        </details>
+      </section>
+
+      <section class="prose" id="why-not-bo">
+        <h2>Why wait with Bayesian optimization</h2>
+
+        <p>In all three of these searches, we decide on every trial before we've seen any results. It seems like we should be able to do better by looking at the trials that have finished and putting the next ones where things look promising. This is called <dfn data-concept="adaptive-search">adaptive search</dfn>, and the best-known version is Bayesian optimization <cite data-ref="snoek2012"><span class="cit-num"><a href="#ref-snoek2012">[4]</a></span></cite>, which fits a model to the results so far and uses it to choose what to try next.</p>
+
+        <p>If all you want is the best score, this can work very well. Early on, though, you're usually trying to understand the problem, and for that the Playbook prefers trials that are spread evenly. A few of its reasons matter the most in practice:</p>
+
+        <ul>
+          <li><strong>The results are easier to read.</strong> If the best trials are at the edge of the range in an evenly spread study, the range is probably too narrow. An adaptive search might've put most of its trials near that edge because of a few lucky results at the beginning, so you can't tell as easily what the pattern means.</li>
+          <li><strong>You can change your mind about the score.</strong> Suppose you planned to pick the best trial by validation error and later decide to use a different metric. An evenly spread study can just be sorted again. An adaptive search chose its trials to do well on the old metric, so you might have to rerun it.</li>
+          <li><strong>You can run everything at once.</strong> An adaptive search can only learn from trials that have finished. If you have 16 machines and 16 trials, they all start at the same time and there's nothing to learn from.</li>
+        </ul>
+
+        <p>The Playbook also mentions that quasi-random studies are easier to reproduce, and that some adaptive tools don't handle diverged trials correctly. In the authors' experience, it's very hard for an adaptive search to beat a quasi-random search that gets twice as many trials, especially when many of them run in parallel. They describe this as anecdotal, and they're careful to say that there are problems where a good Bayesian optimizer wins easily.</p>
+
+        <p>So the advice is to wait until you know which hyperparameters matter and roughly where the good values are. By that point there's less left to understand and the best score is what you're after, so the Playbook switches to Bayesian optimization (<a href="finishing-up.html#after">Part&nbsp;9</a>). The Playbook also finds it much more attractive if you can only run a few trials at a time but can afford many of them in a row, because each trial can then learn from the ones before it, although the results are harder to interpret.</p>
+      </section>
+
+      <section class="prose" id="trials">
+        <h2>How many trials are enough</h2>
+
+        <p>The Playbook is upfront that there's <a href="https://github.com/google-research/tuning_playbook#how-many-trials-are-needed-to-get-good-results-with-quasi-random-search" target="_blank" rel="noopener">no general answer ↗</a> to this. We can still get a feel for the numbers with a simple calculation. Suppose that a fraction $p$ of the search space gives results you'd be happy with, and that we pick $K$ trials at random. Each trial misses the good part with probability $1 - p$, so the chance that at least one of them hits it is</p>
+
+        <p>$$P = 1 - (1 - p)^K .$$</p>
+
+        <p>If the good part is 10% of the space, 6 trials will find it 47% of the time and 20 trials will find it 88% of the time. Getting to 95% takes 29 trials, and if the good part is only half as big, it takes 59. Quasi-random trials aren't independent, so these numbers are only a rough guide for them, but they show why a study with a handful of trials is mostly down to luck.</p>
+
+        <p><a href="#fig-luck" class="figref">Figure 4</a> shows what that luck looks like. We start with 100 simulated trials, pretend that we could only afford 6 of them, and keep the best one. Then we do it again with a different 6, and so on.</p>
+
+        <figure class="fig l-text is-live" id="fig-luck" role="group" aria-labelledby="fig-luck-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 4</span>
+            <span class="fig-title" id="fig-luck-title">The best of 6 trials depends a lot on which 6 you run</span>
+            <span class="chip toy">Live simulation</span>
+          </figcaption>
+          <div class="das-stage"></div>
+          <p class="das-says" aria-live="polite"></p>
+          <div class="player das-player"></div>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>When studies of 6 trials are drawn many times from the same 100 simulated trials, the middle half of the best results spans about 0.017 in validation error. For studies of 20 trials it spans about 0.004.</p></noscript>
+          <p class="fig-caption">Each dot in the lower two rows is the best trial from one study, and there are 100 studies of each size. The slider changes how many trials the studies in the last row get. Trials with an error above 0.35 are included in the draws but aren't shown. No model is trained here, and the simulated trials were set up to behave like the ones in the Playbook's figure below.</p>
+          <details class="fig-model"><summary>How this simulation works</summary>
+            <p>The 100 trials come from a made-up formula for validation error as a function of learning rate and weight decay, plus a little noise. Six of them diverged. Each study picks its trials from these 100 at random, and the same trial can be picked twice. A study of 7 to 19 trials is the first part of a study of 20, so the last row changes gradually as you move the slider. We chose this set of trials because the spread for 6 and for 20 trials is close to what the Playbook shows for a real model, and the 100 studies because their spreads are close to what we get from 40,000 of them.</p>
+          </details>
+        </figure>
+
+        <p>The Playbook did this with a real model. The authors ran 100 trials of a ResNet-50 on ImageNet and then simulated smaller studies by picking from those 100, which gives the box plots in <a href="#fig-playbook-trials" class="figref">Figure 5</a>. With 6 trials, the middle half of the studies ends up anywhere between about 23.3% and 25.3% error. With 20 trials, that shrinks to between about 23.0% and 23.4%.</p>
+
+        <figure class="schematic l-text" id="fig-playbook-trials" role="group" aria-labelledby="fig-playbook-trials-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 5</span>
+            <span class="fig-title" id="fig-playbook-trials-title">Larger studies give more consistent results</span>
+            <span class="chip">From the Playbook</span>
+          </figcaption>
+          <div data-redraw="trials"></div>
+          <noscript class="fig-nojs"><p>Box plots of the best validation error from studies of 6 to 20 trials. The boxes get lower and much shorter as the number of trials goes up.</p></noscript>
+          <p class="fig-caption">The best validation error found by simulated studies of 6 to 20 trials. Each box covers the middle half of the studies, and the line inside it is the median. Redrawn from the figure by Godbole, Dahl, Gilmer, Shallue and Nado in the <a href="https://github.com/google-research/tuning_playbook#how-many-trials-are-needed-to-get-good-results-with-quasi-random-search" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. The values were read off the original image, so they are approximate.</p>
+        </figure>
+
+        <p>This spread between studies is called <dfn data-concept="study-variance">study variance</dfn>, and it's separate from the <dfn data-concept="trial-variance">trial variance</dfn> you get from retraining the same model with a different random seed, which we'll come back to in <a href="adopting-a-change.html#variance">Part&nbsp;8</a>. You can also do this check yourself. Once a study is finished, pick random subsets of its trials and see how much the best result moves around. If it moves by more than the difference you're trying to measure, you need more trials or a smaller search space.</p>
+
+        <h3 id="ladder">Matching the hyperparameters to the number of trials</h3>
+
+        <p>The calculation above also works in the other direction. If you can't afford more trials, you can make the good part a larger fraction of the space by tuning fewer things. For Adam, the Playbook has <a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">a rule of thumb ↗</a> for how many of its settings to tune:</p>
+
+        <ul>
+          <li><strong>Fewer than 10 trials:</strong> only the learning rate.</li>
+          <li><strong>10 to 25 trials:</strong> the learning rate and $\beta_1$.</li>
+          <li><strong>25 trials or more:</strong> the learning rate, $\beta_1$, and $\epsilon$.</li>
+          <li><strong>Many more than 25 trials:</strong> all of the above and $\beta_2$.</li>
+        </ul>
+
+        <p>These are the number of trials in one study, so if you're running a separate study for each candidate, each of them needs this many. Anything that isn't on your list stays fixed, and it's worth writing down what you fixed it to, because your conclusion might not hold for other values.</p>
+
+        <h3 id="reserve">Keeping a few runs for later</h3>
+
+        <p>Finally, I'd add one suggestion to the Playbook's advice, which is to not spend everything on the study itself. The best of 20 trials looks good partly because it's a good configuration and partly because it got lucky, and the only way to tell is to train it again. If you've already used up your compute, you'll be tempted to skip that step. I'd start with around 10% of your runs. If you can afford 40, that leaves 4, which is enough to retrain the winner and the runner-up twice each and see whether the gap is worth following up.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Let's go back to the question from the beginning and plan a study for it. We have a small image classifier that was trained with ReLU activations and Adam at a learning rate of 0.001, and we'd like to know if a different activation would be better. We can afford 40 training runs. The numbers here are made up.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 138" role="img" aria-label="Thirty-six trials split into four studies of 9 or two studies of 18."><circle class="pt-old" cx="20" cy="20" r="4"/><circle class="pt-old" cx="31" cy="20" r="4"/><circle class="pt-old" cx="42" cy="20" r="4"/><circle class="pt-old" cx="53" cy="20" r="4"/><circle class="pt-old" cx="64" cy="20" r="4"/><circle class="pt-old" cx="75" cy="20" r="4"/><circle class="pt-old" cx="86" cy="20" r="4"/><circle class="pt-old" cx="97" cy="20" r="4"/><circle class="pt-old" cx="108" cy="20" r="4"/><circle class="pt-old" cx="20" cy="38" r="4"/><circle class="pt-old" cx="31" cy="38" r="4"/><circle class="pt-old" cx="42" cy="38" r="4"/><circle class="pt-old" cx="53" cy="38" r="4"/><circle class="pt-old" cx="64" cy="38" r="4"/><circle class="pt-old" cx="75" cy="38" r="4"/><circle class="pt-old" cx="86" cy="38" r="4"/><circle class="pt-old" cx="97" cy="38" r="4"/><circle class="pt-old" cx="108" cy="38" r="4"/><circle class="pt-old" cx="20" cy="56" r="4"/><circle class="pt-old" cx="31" cy="56" r="4"/><circle class="pt-old" cx="42" cy="56" r="4"/><circle class="pt-old" cx="53" cy="56" r="4"/><circle class="pt-old" cx="64" cy="56" r="4"/><circle class="pt-old" cx="75" cy="56" r="4"/><circle class="pt-old" cx="86" cy="56" r="4"/><circle class="pt-old" cx="97" cy="56" r="4"/><circle class="pt-old" cx="108" cy="56" r="4"/><circle class="pt-old" cx="20" cy="74" r="4"/><circle class="pt-old" cx="31" cy="74" r="4"/><circle class="pt-old" cx="42" cy="74" r="4"/><circle class="pt-old" cx="53" cy="74" r="4"/><circle class="pt-old" cx="64" cy="74" r="4"/><circle class="pt-old" cx="75" cy="74" r="4"/><circle class="pt-old" cx="86" cy="74" r="4"/><circle class="pt-old" cx="97" cy="74" r="4"/><circle class="pt-old" cx="108" cy="74" r="4"/><text x="128" y="52">four studies of 9</text><circle class="pt" cx="20" cy="96" r="4"/><circle class="pt" cx="31" cy="96" r="4"/><circle class="pt" cx="42" cy="96" r="4"/><circle class="pt" cx="53" cy="96" r="4"/><circle class="pt" cx="64" cy="96" r="4"/><circle class="pt" cx="75" cy="96" r="4"/><circle class="pt" cx="86" cy="96" r="4"/><circle class="pt" cx="97" cy="96" r="4"/><circle class="pt" cx="108" cy="96" r="4"/><circle class="pt" cx="119" cy="96" r="4"/><circle class="pt" cx="130" cy="96" r="4"/><circle class="pt" cx="141" cy="96" r="4"/><circle class="pt" cx="152" cy="96" r="4"/><circle class="pt" cx="163" cy="96" r="4"/><circle class="pt" cx="174" cy="96" r="4"/><circle class="pt" cx="185" cy="96" r="4"/><circle class="pt" cx="196" cy="96" r="4"/><circle class="pt" cx="207" cy="96" r="4"/><circle class="pt" cx="20" cy="114" r="4"/><circle class="pt" cx="31" cy="114" r="4"/><circle class="pt" cx="42" cy="114" r="4"/><circle class="pt" cx="53" cy="114" r="4"/><circle class="pt" cx="64" cy="114" r="4"/><circle class="pt" cx="75" cy="114" r="4"/><circle class="pt" cx="86" cy="114" r="4"/><circle class="pt" cx="97" cy="114" r="4"/><circle class="pt" cx="108" cy="114" r="4"/><circle class="pt" cx="119" cy="114" r="4"/><circle class="pt" cx="130" cy="114" r="4"/><circle class="pt" cx="141" cy="114" r="4"/><circle class="pt" cx="152" cy="114" r="4"/><circle class="pt" cx="163" cy="114" r="4"/><circle class="pt" cx="174" cy="114" r="4"/><circle class="pt" cx="185" cy="114" r="4"/><circle class="pt" cx="196" cy="114" r="4"/><circle class="pt" cx="207" cy="114" r="4"/><text class="t-ln" x="118" y="133" text-anchor="middle">or two studies of 18</text></svg><h3>How many activations should we compare?</h3>
+            <p>We put 4 of the 40 runs aside for reruns, which leaves 36. There are four activations we're curious about, but that would only give us 9 trials for each. We go with two, ReLU and GELU, and run a study of 18 trials for each one. The others can wait for another round.</p></li>
+          <li><svg viewBox="0 0 236 138" role="img" aria-label="Two ranges on log scales. The learning rate runs from 0.0001 to 0.01 and one minus beta one runs from 0.01 to 1."><path class="ax" d="M18 40H218M18 32v16M118 32v16M218 32v16M18 98H218M18 90v16M218 90v16"/><path class="ln" d="M18 40H218M18 98H218"/><circle class="pt" cx="118" cy="40" r="5"/><circle class="pt" cx="118" cy="98" r="5"/><text x="118" y="22" text-anchor="middle">learning rate</text><text x="18" y="64" text-anchor="middle" dx="8">0.0001</text><text x="118" y="64" text-anchor="middle">0.001</text><text x="218" y="64" text-anchor="end" dx="8">0.01</text><text x="118" y="84" text-anchor="middle">1 &minus; &beta;&#8321;</text><text x="18" y="122" text-anchor="middle" dx="6">0.01</text><text x="118" y="122" text-anchor="middle">0.1</text><text x="218" y="122" text-anchor="end">1</text></svg><h3>What should we tune, and over what range?</h3>
+            <p>With 18 trials per study, the <a href="#ladder">rule of thumb</a> says to tune the learning rate and $\beta_1$ and leave the rest alone. Our old learning rate was 0.001, so we search from 0.0001 to 0.01 on a <a href="#ranges">log scale</a>. That gives us 9 trials per decade. For $\beta_1$ we search from 0 to 0.99, with $1 - \beta_1$ on a log scale.</p></li>
+          <li><svg viewBox="0 0 236 138" role="img" aria-label="Eighteen quasi-random points spread evenly over the learning rate and beta one."><path class="ax" d="M18 8V108H228"/><circle class="pt" cx="149" cy="36" r="4"/><circle class="pt" cx="99" cy="97" r="4"/><circle class="pt" cx="200" cy="56" r="4"/><circle class="pt" cx="74" cy="25" r="4"/><circle class="pt" cx="175" cy="87" r="4"/><circle class="pt" cx="124" cy="46" r="4"/><circle class="pt" cx="23" cy="15" r="4"/><circle class="pt" cx="61" cy="77" r="4"/><circle class="pt" cx="162" cy="63" r="4"/><circle class="pt" cx="111" cy="32" r="4"/><circle class="pt" cx="212" cy="94" r="4"/><circle class="pt" cx="86" cy="53" r="4"/><circle class="pt" cx="187" cy="22" r="4"/><circle class="pt" cx="137" cy="83" r="4"/><circle class="pt" cx="36" cy="42" r="4"/><circle class="pt" cx="55" cy="104" r="4"/><circle class="pt" cx="156" cy="73" r="4"/><circle class="pt" cx="105" cy="59" r="4"/><text x="123" y="129" text-anchor="middle">learning rate</text><text transform="translate(11 58) rotate(-90)" text-anchor="middle">1 − β₁</text></svg><h3>Where do the trials go?</h3>
+            <p>We draw 18 <a href="#coverage">quasi-random</a> points and use the same 18 for both activations, so that neither one gets a luckier set of learning rates. None of the trials depend on each other, which means that we can launch as many at a time as we have machines.</p></li>
+          <li><svg viewBox="0 0 236 138" role="img" aria-label="Validation error for two new runs of each activation. Both GELU runs are lower than both ReLU runs."><path class="ax" d="M8 112H228"/><circle class="pt" cx="66" cy="84" r="5"/><circle class="pt" cx="95" cy="84" r="5"/><circle class="pt-old" cx="140" cy="38" r="5"/><circle class="pt-old" cx="170" cy="38" r="5"/><text x="154" y="24" text-anchor="middle">ReLU</text><text class="t-ln" x="81" y="70" text-anchor="middle">GELU</text><text x="118" y="129" text-anchor="middle">validation error</text></svg><h3>What do we do with the last four runs?</h3>
+            <p>GELU has the better best trial, but it could have been lucky. We retrain the best configuration from each study twice with new random seeds, which uses up our last four runs. The GELU runs stay ahead, which is encouraging. Two runs each can't settle it, though, because even if the two activations were equally good, both GELU runs would land ahead of both ReLU runs about one time in six. <a href="adopting-a-change.html">Part&nbsp;8</a> covers how many more we'd need.</p></li>
+        </ol>
+
+        <p>The number of runs we could afford shaped most of this plan. With only 15 runs, we would have tuned just the learning rate, compared the two activations with 6 or 7 trials each, and only trusted a large difference. With 200, we could have included all four activations and added $\epsilon$ to the search. And if the best learning rate had come out right next to 0.01, we would have had to move the range up and run more trials before comparing anything.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>This is the planning step of each round of tuning. Once the trials are done, the next thing to do is check whether the study actually worked, which is what <a href="reading-the-results.html">Part&nbsp;6</a> is about.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See this step on the flowchart</strong>
+            Start from "Set the ranges" and follow the arrows through the search.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=p_space&amp;post=5">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[3]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-bergstra2012">James Bergstra, Yoshua Bengio (2012). <a href="https://jmlr.org/papers/v13/bergstra12a.html" target="_blank" rel="noopener">Random Search for Hyper-Parameter Optimization</a>. Journal of Machine Learning Research, 13(10), 281-305.</li><li id="ref-bousquet2017">Olivier Bousquet, Sylvain Gelly, Karol Kurach, Olivier Teytaud, Damien Vincent (2017). <a href="https://arxiv.org/abs/1706.03200" target="_blank" rel="noopener">Critical Hyper-Parameters: No Random, No Cry</a>. arXiv:1706.03200.</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-snoek2012">Jasper Snoek, Hugo Larochelle, Ryan P. Adams (2012). <a href="https://arxiv.org/abs/1206.2944" target="_blank" rel="noopener">Practical Bayesian Optimization of Machine Learning Algorithms</a>. Advances in Neural Information Processing Systems 25 (NeurIPS 2012).</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/how-long-to-train.html"><small>&larr; Previous Post</small>How long to train</a><a class="next" href="../pages/reading-the-results.html"><small>Next Post &rarr;</small>Reading the results of a tuning study</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/lib/halton.js"></script>
+  <script src="../js/lib/coverage.js"></script>
+  <script src="../js/lib/toyS.js"></script>
+  <script src="../js/lib/bestofk.js"></script>
+  <script src="../js/data/playbook-plots.js"></script>
+  <script src="../../../assets/blog/js/core/redraw.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/designing-a-study-sketches.js"></script>
+  <script src="../js/figures/designing-a-study-shadows.js"></script>
+  <script src="../js/figures/designing-a-study-luck.js"></script>
+</body>
+</html>

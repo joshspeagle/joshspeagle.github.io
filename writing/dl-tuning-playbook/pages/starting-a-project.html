@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Starting a new project · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="How to get from nothing to a first baseline: choosing a model and optimizer that are known to work, keeping the first configuration simple, checking the code before tuning, and scoring and logging runs.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/starting-a-project.css">
+</head>
+<body data-page="pages/starting-a-project.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 2 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Part 2 of 9 &middot; Before the loop</div>
+      <h1>Starting a new project</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">Playbook &middot; Starting a new project ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_baseline&amp;post=2">Working baseline?</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_arch&amp;post=2">Proven model &amp; optimizer</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_ready&amp;post=2">Start logging runs</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=2">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Start from a small, simple version of a model that already works on a similar problem, and check that your code can learn a tiny batch before you tune anything. Then score every run by its best checkpoint and write it down.</p>
+    </aside>
+
+    <p class="lede">
+      <a href="the-tuning-loop.html">Part&nbsp;1</a> was about improving a model one question at a time, which assumes that you have a model to improve. At the start of a project you don't, and there are a lot of things to choose before you can run anything at all. Luckily, many of those choices can be borrowed from someone who has already solved a similar problem. The rest can start out simple, since you'll have plenty of chances to change them later.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="assumptions">
+        <h2>Decisions made once</h2>
+        <p>What we're after is a <strong>baseline</strong>, which is a complete configuration that trains without trouble and does clearly better than guessing. It doesn't need to be good, because its job is to give every later experiment something to be compared against. Getting there involves a few <dfn data-concept="once-decisions">decisions</dfn> that the Playbook treats differently from ordinary tuning:</p>
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#guide-for-starting-a-new-project" target="_blank" rel="noopener">on starting a new project ↗</a></span>
+          <p>Many of the decisions we make over the course of tuning can be made once at the beginning of a project and only occasionally revisited when circumstances change.</p>
+        </blockquote>
+        <p>These are the model architecture, the optimizer, the batch size, and the first set of values for everything else. The batch size mostly affects how fast you can train, so it gets its own post in <a href="batch-size.html">Part&nbsp;3</a>, and we'll go through the others here.</p>
+        <p>The Playbook also assumes that some groundwork has been done already. The problem is well defined and the data are reasonably clean, you have a script that can train and evaluate a model, and the metric you compute is as close as possible to what you'll care about when the model is actually used. That last one is worth a second look before you start, since every decision from here on will be made by comparing values of that metric.</p>
+      </section>
+
+      <section class="prose" id="architecture">
+        <h2>Start from an architecture that already works</h2>
+        <p>The Playbook's advice on <a href="https://github.com/google-research/tuning_playbook#choosing-the-model-architecture" target="_blank" rel="noopener">choosing a model</a> is to <dfn data-concept="reuse-architecture">reuse one that already works</dfn>. If you can, find a paper that tackles something as close as possible to your problem and reproduce its model as your starting point. You can always build something custom later.</p>
+        <p>One reason to do this is that it makes problems easier to track down. Suppose your first run gets stuck at the level of random guessing. If you designed the network yourself, the cause could be the network, the data, the loss, or the optimizer, and you'd have to check all of them. If the same network is known to learn from similar data, you can start by looking at the parts you wrote. A published model also comes with a published score, which gives you a rough idea of what to expect.</p>
+        <p>Choosing an architecture doesn't pin down a single network, though. A ResNet can have 18 layers or 152, and each layer can be narrow or wide. Settings like these, which control the size and the other details of the model, are called <dfn data-concept="model-hyperparameters">model hyperparameters</dfn>, and choosing an architecture really means choosing the whole family of networks that they describe. For now you only need one member of that family. A small one like the one marked in <a href="#fig-arch-family" class="figref" data-static-figref="1">Figure 1</a> is a good choice because it trains quickly, and you can find out later whether a bigger one is worth the extra time.</p>
+
+        <figure class="schematic l-text" id="fig-arch-family" role="group" aria-labelledby="fig-arch-family-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 1</span>
+            <span class="fig-title" id="fig-arch-family-title">An architecture is a family of models</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="sp-family">
+            <svg viewBox="0 0 420 246" role="img" aria-labelledby="fig-arch-family-title fig-arch-family-desc">
+              <desc id="fig-arch-family-desc">Nine networks drawn as stacks of layers in a three by three grid. They get wider from left to right and deeper from top to bottom. The smallest one, at the top left, is marked as the place to start.</desc>
+              <rect class="sp-layer-on" x="108" y="40" width="44" height="5.5" rx="1.5"/><rect class="sp-layer-on" x="108" y="48" width="44" height="5.5" rx="1.5"/><rect class="sp-layer-on" x="108" y="56" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="40" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="48" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="56" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="40" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="48" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="56" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="92" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="100" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="108" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="116" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="124" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="132" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="92" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="100" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="108" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="116" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="124" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="132" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="92" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="100" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="108" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="116" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="124" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="132" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="168" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="176" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="184" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="192" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="200" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="208" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="216" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="224" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="108" y="232" width="44" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="168" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="176" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="184" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="192" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="200" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="208" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="216" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="224" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="182" y="232" width="76" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="168" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="176" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="184" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="192" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="200" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="208" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="216" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="224" width="120" height="5.5" rx="1.5"/><rect class="sp-layer" x="280" y="232" width="120" height="5.5" rx="1.5"/><text class="sp-t-main" x="88" y="56" text-anchor="end">start here</text><text x="235" y="20" text-anchor="middle">wider →</text><text x="88" y="208" text-anchor="end">deeper ↓</text>
+            </svg>
+          </div>
+          <p class="fig-caption">Each stack of bars is one network, and all nine share the same architecture. They differ only in their depth and width.</p>
+        </figure>
+
+        <h3 id="bitter-lesson">Reuse, adapt or build?</h3>
+        <p>The Playbook doesn't get into this, but these days you can often borrow the trained weights as well as the architecture. Fine-tuning a pre-trained model is a good first thing to try if you don't have many labels and a model exists that was trained on similar data. It isn't guaranteed to help, though. On the COCO object-detection dataset, <cite data-ref="he2019">He et al. (2019) <span class="cit-num"><a href="#ref-he2019">[3]</a></span></cite> found that networks trained from scratch caught up with pre-trained ones when they were trained for longer, even with 10,000 images, but fell well behind with 3,500 or fewer. On two large medical-imaging tasks, <cite data-ref="raghu2019">Raghu et al. (2019) <span class="cit-num"><a href="#ref-raghu2019">[5]</a></span></cite> found that weights from ImageNet made little difference. Building your own architecture makes the most sense when you know something about the problem that a standard model can't use, such as a symmetry. Even then I'd get the standard model working first, so that you can tell whether the custom one is an improvement.</p>
+      </section>
+
+      <section class="prose" id="optimizer">
+        <h2>Choosing an optimizer</h2>
+        <p>The same logic applies to the optimizer. No optimizer is best for every problem, and even comparing two of them fairly turns out to be difficult <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[1]</a></span></cite>, so the Playbook suggests <dfn data-concept="optimizer-choice">starting with the most popular one</dfn> for your type of problem. If you're following a paper, that's usually whatever the paper used. Among the established options, the Playbook's authors like SGD with momentum (specifically the Nesterov variant), Adam, and NAdam. AdamW, a version of Adam that handles weight decay separately, is a common choice for Transformers.</p>
+        <p>An optimizer comes with <dfn data-concept="optimizer-hyperparameters">hyperparameters of its own</dfn>, and all of them can matter. Adam has four, which are the learning rate $\eta$, two decay rates $\beta_1$ and $\beta_2$, and a small constant $\epsilon$. Tuning all four at once takes a lot of runs, so early in a project it can make sense to leave most of them at their defaults. Here is the Playbook's <a href="https://github.com/google-research/tuning_playbook#how-should-adams-hyperparameters-be-tuned" target="_blank" rel="noopener">rule of thumb for Adam</a>, based on how many trials (training runs) you can afford in one study:</p>
+        <div class="sp-table"><table>
+          <thead><tr><th scope="col">Trials in the study</th><th scope="col">What to tune</th></tr></thead>
+          <tbody>
+            <tr><td>Fewer than 10</td><td>Learning rate only</td></tr>
+            <tr><td>10 to 25</td><td>Learning rate and $\beta_1$</td></tr>
+            <tr><td>25 or more</td><td>Learning rate, $\beta_1$, and $\epsilon$</td></tr>
+            <tr><td>Many more than 25</td><td>Learning rate, $\beta_1$, $\epsilon$, and $\beta_2$</td></tr>
+          </tbody>
+        </table></div>
+        <p>With SGD, the equivalent starting point is to fix the momentum and tune only the learning rate.</p>
+
+        <h3 id="learning-rates">Learning rates don't carry over between optimizers</h3>
+        <p>If you do switch optimizers at some point, you'll need to find the learning rate again. The setting has the same name everywhere, but it means something different to each optimizer. Plain SGD moves a weight by the learning rate times its gradient, so with a learning rate of 0.1 and a gradient of 0.001, the weight moves by 0.0001. Adam first divides the gradient by its own typical size, so the same learning rate would move that weight by something closer to 0.1, which is a thousand times further. The Playbook says that good values for the two typically differ by several orders of magnitude. <a href="optimizer-step.html">Workshop&nbsp;A</a> goes through how each optimizer computes its step and why this happens.</p>
+      </section>
+
+      <section class="prose" id="initial">
+        <h2>A simple first configuration</h2>
+        <p>With a model and an optimizer in hand, we still need actual numbers for the size of the model, the settings of the optimizer, and the number of training steps. The Playbook suggests looking for a <dfn data-concept="simple-config">configuration</dfn> that is simple, relatively fast and cheap to run, and good enough to be "reasonable", and it expects that finding one will take a few runs of manual trial and error.</p>
+        <p><strong>Simple</strong> means leaving out anything you don't need. A published training recipe is usually the end result of a lot of tuning, and it may include a learning-rate schedule, data augmentation, label smoothing (asking the model to be slightly less than certain), dropout, and several other extras. It's tempting to copy all of it, but each extra is something you may have to retune for your data, and some of them may not be helping. The Playbook's example is to start with a constant learning rate before adding a decay schedule. The other pieces can be added one at a time later, when you have a baseline that can tell you whether they help.</p>
+        <p><strong>Fast and cheap</strong> usually means a small member of the model family. Every tuning study you do will involve many training runs, so a model that trains in one hour instead of eight lets you try eight times as many things.</p>
+        <p><strong>Reasonable</strong> depends on the problem. At a minimum, the model should do much better than random chance on the validation set, even if it's nowhere near good enough to use.</p>
+        <p>Some models do need one or two of the extras in order to train at all. Transformers are the usual example, since they often become unstable without a warmup period at the start (<a href="training-instabilities.html#warmup">Part&nbsp;7</a>). If the recipe you're following says that something is needed for stability, I'd keep it. For the learning rate, start from the value in the recipe and try a few others around it, each a factor of 3 to 10 apart. If you're fine-tuning, those values should usually be smaller than the ones for training from scratch, so that the first few steps don't undo what the model has already learned.</p>
+      </section>
+
+      <section class="prose" id="preflight">
+        <h2>Checking that everything works</h2>
+        <p>Before spending any time on tuning, it's worth making sure that the code does what you think it does. Mistakes in a training script often don't cause an error message. The model still trains and the loss still goes down, but the result is a bit worse than it should be, and you can waste a lot of runs trying to fix that by tuning. The three checks below aren't part of the Playbook. I've adapted them from <cite data-ref="karpathy2019">Karpathy (2019) <span class="cit-num"><a href="#ref-karpathy2019">[4]</a></span></cite>, and together they only take a few minutes.</p>
+
+        <h3>Look at a batch</h3>
+        <p>Take one batch at the last possible moment, right before it goes into the model, and turn it back into something you can look at, like images with their labels as titles or text decoded from its tokens. Looking this late in the code means that you'll see the effect of all of the loading, cropping, scaling, and augmentation. Karpathy gives the example of flipping an image from left to right without also flipping its label. A network can learn to work around that surprisingly well, so you might never notice it from the loss.</p>
+
+        <h3>Check the starting loss</h3>
+        <p>Before any training, a model knows nothing about the problem, and for many losses we can work out what that should look like. Take a classifier with ten equally common classes. If it spreads its probability evenly, each class gets $1/10$, and the cross-entropy loss is $-\ln(1/10) = 2.30$. With $C$ classes it would be</p>
+        <p>$$-\ln\!\left(\tfrac{1}{C}\right) = \ln C .$$</p>
+        <p>If your first loss is close to this, the model is starting from an even guess, as it should. If it's a lot higher, the model is confidently wrong before it has seen any data, which can happen when the initial weights are too large. A value that is off by a factor of the batch size probably means that the loss is being summed over the batch when you expected an average.</p>
+
+        <h3>Overfit a tiny batch</h3>
+        <p>Finally, pick somewhere between two and ten examples and train on only those, over and over. Turn off dropout, augmentation, and anything else that's random. A network with thousands of weights should have no trouble memorizing a handful of examples, so the training loss should drop to almost nothing. If it doesn't, something is broken, and with so few examples it's quick to try things until you find it.</p>
+        <p><a href="#fig-tiny-batch" class="figref" data-static-figref="1">Figure 2</a> shows this test for a small network with ten classes, along with the same test after adding a common bug. Many libraries have a loss function that applies the softmax for you, so if your model already ends with one, the softmax gets applied twice. The starting loss still looks right, because an even guess is still an even guess after a second softmax. The loss even goes down for a while, before stopping at about 1.46 and staying there however long you train.</p>
+
+        <figure class="fig l-text is-live" id="fig-tiny-batch" role="group" aria-labelledby="fig-tiny-batch-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 2</span>
+            <span class="fig-title" id="fig-tiny-batch-title">Training on eight examples, with and without a bug</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="sp-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): Both versions start near a loss of 2.30. The working one falls to about 0.01 within 200 steps, and the one with a second softmax levels off at about 1.46. Shuffled labels, empty inputs, or a learning rate that is 300 times too low each leave the loss stuck in their own way.</p></noscript>
+          <p class="fig-caption">Training loss for a small network that sees the same eight examples at every step, trained in your browser when the page loads. The blue curve is the working version, and the red one has the bug you pick. All of them start from the same weights.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>The network has 16 inputs, one hidden layer of 32 tanh units, and 10 outputs. The eight inputs are random numbers and the labels are random classes, so there is nothing to learn except the examples themselves. Training uses Adam with a learning rate of 0.003 for 200 steps, and the last bug lowers that to 0.00001. The second softmax receives probabilities between 0 and 1, so the most it can ever give the correct class is $e/(e + 9) = 0.23$, and the loss can't go below $-\ln(0.23) = 1.46$.</p>
+          </details>
+        </figure>
+
+        <p>Try the other bugs in the figure as well. Each one leaves a different mark on the loss, and they're all much easier to spot here than in the middle of a real study.</p>
+
+        <p>This test does have a blind spot, because a network can memorize eight wrong labels just as easily as eight correct ones, so passing it doesn't tell you that the labels are right. That's why it's still worth looking at a batch yourself.</p>
+
+        <h3>If you aren't doing classification</h3>
+        <p>The same two numbers, the loss before training and the loss on a tiny batch, are useful for other problems too, but the values to expect are different:</p>
+        <div class="sp-table"><table>
+          <thead><tr><th scope="col">Problem</th><th scope="col">Loss before training</th><th scope="col">Loss on a tiny batch</th></tr></thead>
+          <tbody>
+            <tr><td>Classification with $C$ balanced classes</td><td>About $\ln C$</td><td>Close to 0</td></tr>
+            <tr><td>Predicting the next token from a vocabulary of $V$</td><td>About $\ln V$</td><td>Close to 0, apart from the first token and any others where two examples have been identical up to that point</td></tr>
+            <tr><td>Regression with squared error, targets scaled to mean 0 and variance 1</td><td>About 1, if the model starts by predicting values near 0</td><td>Close to 0</td></tr>
+            <tr><td>Predicting a continuous probability density</td><td>The average negative log density of whatever distribution the model starts with</td><td>Well below a simple Gaussian fit to the same examples, with no floor at 0</td></tr>
+          </tbody>
+        </table></div>
+        <p>The last row can be surprising the first time you see it. A probability has to be less than 1, but a density doesn't, so its negative logarithm can go below zero. A flexible model can keep lowering the loss on a tiny batch by putting a narrower and narrower spike on each example, and a loss that keeps falling is what you want to see here. If your loss has some randomness built in, as it does for diffusion models, use the same random draws at every step of the test, because otherwise it will level off above its lowest possible value.</p>
+      </section>
+
+      <section class="prose" id="step-budget">
+        <h2>A provisional number of training steps</h2>
+        <p>The last thing the first configuration needs is a <dfn data-concept="provisional-budget">number of training steps</dfn>. Training for longer can give better results <cite data-ref="shallue2018"><span class="cit-num"><a href="#ref-shallue2018">[6]</a></span></cite>, and the Playbook says that it also makes tuning easier, but shorter runs let you try more things in the same amount of time. To begin with, choose a number that is long enough for the validation error to get well below chance and short enough that you can comfortably wait for a few runs to finish. It can be hard to reduce the number later, once you've tuned a learning-rate schedule around it, so the Playbook suggests not starting out with far more steps than you need. Whatever you pick, use it for every run that you plan to compare. <a href="how-long-to-train.html">Part&nbsp;4</a> covers how to choose it more carefully.</p>
+      </section>
+
+      <section class="prose" id="trial-result">
+        <h2 id="checkpoint">What one run's score is</h2>
+        <p>Once runs start finishing, we need to boil each one down to a single number so that we can compare them. The obvious choice is the validation error at the last step. But validation error tends to bounce around, even after the model has stopped improving, so the last step might happen to land on a bad moment. The model might also have started to overfit, in which case its best version came and went earlier in the run.</p>
+        <p>The Playbook's recommendation is to <a href="https://github.com/google-research/tuning_playbook#saving-checkpoints-and-retrospectively-selecting-the-best-checkpoint" target="_blank" rel="noopener">pick the best checkpoint afterwards</a>. During training, stop at regular intervals to <dfn data-concept="periodic-evaluation">evaluate the model</dfn> on the validation set, and keep saved copies of the few best versions so far. When the run is over, choose the best of them. The Playbook calls this <dfn data-concept="retrospective-selection">retrospective optimal checkpoint selection</dfn>, and the score of that checkpoint is what we'll call the <dfn data-concept="trial-result">trial's result</dfn>:</p>
+        <p>$$\text{result} = \min_{t}\, L_{\text{val}}(\theta_t) ,$$</p>
+        <p>where $\theta_t$ are the weights at step $t$, $L_{\text{val}}$ is the validation error, and the minimum is over the steps where we evaluated. In other words, a run is as good as the best model it produced. Since we always train for the full number of steps and choose at the end, there's usually no need for a rule that stops training early.</p>
+        <p><a href="#fig-checkpoint" class="figref" data-static-figref="1">Figure 3</a> compares the two ways of scoring on 50 simulated runs. All of the runs are equally good underneath, so an ideal score would be the same every time. The scores from the last step are about 1.7 times as spread out as the ones from the best checkpoint.</p>
+
+        <figure class="fig l-wide is-live" id="fig-checkpoint" role="group" aria-labelledby="fig-checkpoint-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 3</span>
+            <span class="fig-title" id="fig-checkpoint-title">The best checkpoint is a steadier score than the last step</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="sp-stage"></div>
+          <div class="sp-controls"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): In 50 simulated runs with the same underlying error of 0.20, the error at the last step is scattered around 0.20, and the error of the best checkpoint is lower and less spread out.</p></noscript>
+          <p class="fig-caption">On the left is the validation error of one run, with its last step in orange and its best checkpoint in blue. On the right are the same two values for all 50 runs. The figure opens on the run with the worst last step.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>No network is trained here. Each run follows the same smooth curve, which levels off at a validation error of 0.20, and is evaluated every 1,000 steps for 20,000 steps. Each evaluation adds independent random noise with a standard deviation of 0.006. Over many simulated runs, the standard deviation is 0.006 for the last step and 0.0033 for the best checkpoint.</p>
+          </details>
+        </figure>
+
+        <p id="checkpoint-notes">You can also see that the best checkpoints all sit a little below 0.20, even though none of these models is really better than that. Picking the lowest of 20 noisy numbers favors the lucky ones, so the result is slightly optimistic. This doesn't matter much for comparing runs, provided that they are all evaluated equally often, because then they all get about the same amount of luck. It does mean that you should keep the evaluation schedule the same for every run, and use a separate test set for the number you report at the end. <a href="pipeline-practice.html#evaluation">Workshop&nbsp;B</a> has more on how to set up the evaluations.</p>
+      </section>
+
+      <section class="prose" id="tracking">
+        <h2>Experiment tracking</h2>
+        <p>You'll also want somewhere to <dfn data-concept="experiment-tracking">write down what you did</dfn>. After a few weeks you'll have dozens of studies, and it gets hard to remember which one used the old version of the data or why you settled on a particular learning rate. The Playbook's authors keep a <a href="https://github.com/google-research/tuning_playbook#setting-up-experiment-tracking" target="_blank" rel="noopener">spreadsheet</a> with one row per study and six columns, which might look like this early in a project:</p>
+        <div class="sp-table sp-log" id="fig-tracking-sheet" role="region" aria-label="An example experiment log" tabindex="0"><table>
+          <thead><tr><th scope="col">Study</th><th scope="col">Config</th><th scope="col">Description</th><th scope="col">Trials</th><th scope="col">Best validation error</th><th scope="col">How to reproduce</th></tr></thead>
+          <tbody>
+            <tr><td>lr-check</td><td><code>lr_check.py</code></td><td>Which learning rate is roughly right? 2,000 steps each.</td><td>3</td><td>0.342</td><td>Run <code>train.py</code> with this config</td></tr>
+            <tr><td>baseline-v1</td><td><code>baseline.py</code></td><td>First full run. Small model, constant learning rate, no augmentation.</td><td>1</td><td>0.231</td><td>Same, but needs the uncommitted change that removes the extra softmax</td></tr>
+          </tbody>
+        </table></div>
+        <p>The validation error is the one from the best checkpoint in the whole study, scored as in the last section. Any tool that records these six things is fine, as long as it's convenient enough that you'll keep using it. In the Playbook's words, "Untracked experiments might as well not exist."</p>
+        <p id="tracking-note">Hosted trackers will save the configurations, curves, and scores for you, which takes care of most of the table. The two columns they can't fill in are the description and any unusual steps needed to reproduce the result. I'd write those as soon as you launch the study, while you still remember what question you were trying to answer.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Let's go through the first day of a project. Suppose we have 12,000 short recordings of bird calls from ten species, with roughly the same number of each, and we'd like to predict the species. (The recordings and the numbers are made up, but you'd go through the same steps with real ones.)</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="A small network drawn beside a much deeper one that is left for later."><rect class="pt" x="22" y="58" width="46" height="7" rx="2"/><rect class="pt" x="22" y="68" width="46" height="7" rx="2"/><rect class="pt" x="22" y="78" width="46" height="7" rx="2"/><rect class="pt" x="22" y="88" width="46" height="7" rx="2"/><rect class="pt-old" x="136" y="8" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="17" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="26" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="35" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="44" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="53" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="62" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="71" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="80" width="80" height="6" rx="2"/><rect class="pt-old" x="136" y="89" width="80" height="6" rx="2"/><text class="t-ln" x="45" y="120" text-anchor="middle">18 layers</text><text x="176" y="120" text-anchor="middle">50 layers, later</text></svg><h3>What should we start from?</h3>
+            <p>We find a paper that classifies sounds by turning each clip into a spectrogram and treating it as an image. It uses a ResNet-50 trained with AdamW, along with a decay schedule and two kinds of augmentation. We keep the <a href="#architecture">architecture</a> and the optimizer, shrink the model to a ResNet-18, and <a href="#initial">leave out</a> the rest for now.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Loss on eight clips. Before the fix it stops partway down, and afterwards it reaches zero."><path class="ax" d="M8 8V112H228"/><path class="bad" d="M8.0 20.0 L13.3 20.4 L18.7 21.6 L24.1 23.6 L29.4 26.1 L34.8 29.0 L40.1 32.2 L45.5 35.4 L50.8 38.6 L56.1 41.5 L61.5 44.1 L66.8 46.4 L72.2 48.3 L77.5 49.8 L82.9 51.0 L88.2 51.9 L93.6 52.6 L99.0 53.0 L104.3 53.4 L109.7 53.6 L115.0 53.8 L120.3 53.9 L125.7 53.9 L131.1 54.0 L136.4 54.0 L141.8 54.0 L147.1 54.0 L152.4 54.0 L157.8 54.0 L163.2 54.0 L168.5 54.0 L173.8 54.0 L179.2 54.0 L184.6 54.0 L189.9 54.0 L195.2 54.0 L200.6 54.0 L205.9 54.0 L211.3 54.0 L216.7 54.0 L222.0 54.0"/><path class="ln" d="M8.0 20.0 L13.3 23.1 L18.7 29.1 L24.1 36.5 L29.4 44.7 L34.8 53.1 L40.1 61.2 L45.5 68.8 L50.8 75.6 L56.1 81.7 L61.5 86.9 L66.8 91.3 L72.2 95.0 L77.5 98.0 L82.9 100.4 L88.2 102.3 L93.6 103.8 L99.0 104.9 L104.3 105.7 L109.7 106.4 L115.0 106.8 L120.3 107.2 L125.7 107.4 L131.1 107.6 L136.4 107.7 L141.8 107.8 L147.1 107.9 L152.4 107.9 L157.8 107.9 L163.2 108.0 L168.5 108.0 L173.8 108.0 L179.2 108.0 L184.6 108.0 L189.9 108.0 L195.2 108.0 L200.6 108.0 L205.9 108.0 L211.3 108.0 L216.7 108.0 L222.0 108.0"/><text class="t-bad" x="222" y="46" text-anchor="end">before the fix</text><text class="t-ln" x="222" y="100" text-anchor="end">after</text><text x="118" y="129" text-anchor="middle">step, same eight clips</text></svg><h3>Does the code work?</h3>
+            <p>The spectrograms and labels look right, and the first loss is 2.31, which is close to $\ln 10$. When we <a href="#preflight">train on eight clips</a>, though, the loss stops at 1.46. It turns out that our model ends with a softmax and the loss function applies another one. After we remove ours, the loss drops to 0.01.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Loss over 2,000 steps for three learning rates. The middle one falls furthest."><path class="ax" d="M8 8V112H228"/><path class="bad" d="M8.0 20.0 L13.3 26.7 L18.7 21.5 L24.1 18.3 L29.4 24.5 L34.8 24.4 L40.1 15.2 L45.5 14.3 L50.8 21.3 L56.1 19.7 L61.5 14.4 L66.8 20.2 L72.2 27.4 L77.5 22.5 L82.9 17.7 L88.2 23.0 L93.6 23.9 L99.0 15.0 L104.3 13.4 L109.7 21.1 L115.0 21.0 L120.3 15.6 L125.7 20.3 L131.1 27.8 L136.4 23.1 L141.8 17.0 L147.1 21.4 L152.4 23.3 L157.8 15.0 L163.2 12.9 L168.5 21.1 L173.8 22.5 L179.2 16.8 L184.6 20.3 L189.9 27.7 L195.2 23.5 L200.6 16.2 L205.9 19.7 L211.3 22.7 L216.7 15.4 L222.0 12.8"/><path class="old" d="M8.0 18.0 L13.3 19.0 L18.7 19.9 L24.1 20.9 L29.4 21.7 L34.8 22.6 L40.1 23.4 L45.5 24.2 L50.8 25.0 L56.1 25.8 L61.5 26.5 L66.8 27.2 L72.2 27.9 L77.5 28.5 L82.9 29.2 L88.2 29.8 L93.6 30.4 L99.0 31.0 L104.3 31.5 L109.7 32.1 L115.0 32.6 L120.3 33.1 L125.7 33.6 L131.1 34.1 L136.4 34.5 L141.8 35.0 L147.1 35.4 L152.4 35.8 L157.8 36.2 L163.2 36.6 L168.5 37.0 L173.8 37.3 L179.2 37.7 L184.6 38.0 L189.9 38.3 L195.2 38.7 L200.6 39.0 L205.9 39.3 L211.3 39.5 L216.7 39.8 L222.0 40.1"/><path class="ln" d="M8.0 18.0 L13.3 22.2 L18.7 26.2 L24.1 30.0 L29.4 33.5 L34.8 36.9 L40.1 40.0 L45.5 43.0 L50.8 45.8 L56.1 48.4 L61.5 50.9 L66.8 53.3 L72.2 55.5 L77.5 57.6 L82.9 59.5 L88.2 61.4 L93.6 63.1 L99.0 64.8 L104.3 66.3 L109.7 67.8 L115.0 69.2 L120.3 70.5 L125.7 71.7 L131.1 72.9 L136.4 74.0 L141.8 75.0 L147.1 76.0 L152.4 76.9 L157.8 77.7 L163.2 78.6 L168.5 79.3 L173.8 80.1 L179.2 80.7 L184.6 81.4 L189.9 82.0 L195.2 82.6 L200.6 83.1 L205.9 83.6 L211.3 84.1 L216.7 84.5 L222.0 85.0"/><text class="t-bad" x="222" y="10" text-anchor="end">0.01</text><text x="222" y="58" text-anchor="end">0.0001</text><text class="t-ln" x="150" y="96" text-anchor="end">0.001</text><text x="118" y="129" text-anchor="middle">first 2,000 steps</text></svg><h3>Which learning rate, and for how long?</h3>
+            <p>We try learning rates of 0.0001, 0.001, and 0.01 for 2,000 steps each. The largest one barely learns, the smallest is slow, and 0.001 does best with a validation error of 0.342. That error is still falling when the run ends, so we set the <a href="#step-budget">number of steps</a> to 10,000, which takes about 40 minutes.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error against step. The best checkpoint is lower than the last one."><path class="ax" d="M8 8V112H228"/><path class="old" d="M18.7 18.0 L29.4 33.9 L40.1 46.3 L50.8 56.0 L61.5 60.3 L72.2 64.6 L82.9 72.7 L93.6 73.3 L104.3 75.1 L115.0 81.2 L125.7 89.1 L136.4 89.0 L147.1 89.6 L157.8 83.9 L168.5 88.3 L179.2 85.6 L189.9 101.0 L200.6 84.2 L211.3 85.8 L222.0 80.0"/><circle class="pt" cx="189.9" cy="101" r="5"/><circle class="pt-old" cx="222.0" cy="80" r="5"/><text class="t-ln" x="179.9" y="107" text-anchor="end">best, 0.231</text><text x="228" y="66" text-anchor="end">last, 0.243</text><text x="118" y="129" text-anchor="middle">10,000 steps</text></svg><h3>What do we write down?</h3>
+            <p>We evaluate the full run every 500 steps. The last evaluation gives an error of 0.243, and the best one is 0.231 at step 8,500, so 0.231 is the run's <a href="#trial-result">result</a>. Guessing would be wrong 90% of the time, so this is a reasonable baseline. We save the configuration and add both studies to the <a href="#tracking">log</a>, and they are the two rows in the table above.</p></li>
+        </ol>
+
+        <p>The path would've been a bit different for other projects. With only a few hundred recordings, we probably would've started by fine-tuning a model that was already trained on audio, using a smaller learning rate. If the paper had used a Transformer, we would've kept its warmup from the beginning. And if the full run had ended up near 90% error even though the tiny-batch test passed, we would've gone back to the data before trying any more learning rates, starting with whether the validation set was being processed in the same way as the training set.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>Everything in this post happens before the first round of tuning. The one decision we've left open is the batch size, which is the subject of <a href="batch-size.html">Part&nbsp;3</a>.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 2 on the tuning process flowchart</strong>
+            Start from "Do you already have a working baseline?" and follow the "No" branch.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=d_baseline&amp;post=2">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[2]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-choi2019">Dami Choi, Christopher J. Shallue, Zachary Nado, Jaehoon Lee, Chris J. Maddison, George E. Dahl (2019). <a href="https://arxiv.org/abs/1910.05446" target="_blank" rel="noopener">On Empirical Comparisons of Optimizers for Deep Learning</a>. arXiv:1910.05446.</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-he2019">Kaiming He, Ross Girshick, Piotr Dollár (2019). <a href="https://arxiv.org/abs/1811.08883" target="_blank" rel="noopener">Rethinking ImageNet Pre-training</a>. IEEE/CVF International Conference on Computer Vision (ICCV 2019).</li><li id="ref-karpathy2019">Andrej Karpathy (2019). <a href="https://karpathy.github.io/2019/04/25/recipe/" target="_blank" rel="noopener">A Recipe for Training Neural Networks</a>. Essay, Andrej Karpathy blog, 25 April 2019.</li><li id="ref-raghu2019">Maithra Raghu, Chiyuan Zhang, Jon Kleinberg, Samy Bengio (2019). <a href="https://arxiv.org/abs/1902.07208" target="_blank" rel="noopener">Transfusion: Understanding Transfer Learning for Medical Imaging</a>. Advances in Neural Information Processing Systems (NeurIPS 2019).</li><li id="ref-shallue2018">Christopher J. Shallue, Jaehoon Lee, Joseph Antognini, Jascha Sohl-Dickstein, Roy Frostig, George E. Dahl (2019). <a href="https://jmlr.org/papers/v20/18-789.html" target="_blank" rel="noopener">Measuring the Effects of Data Parallelism on Neural Network Training</a>. Journal of Machine Learning Research, 20(112), 1-49.</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/the-tuning-loop.html"><small>&larr; Previous Post</small>Tuning a network one question at a time</a><a class="next" href="../pages/batch-size.html"><small>Next Post &rarr;</small>Choosing the batch size</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/starting-a-project-figures.js"></script>
+</body>
+</html>
