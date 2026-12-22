@@ -73,6 +73,7 @@ def load_refs(refs_js: Path) -> dict[str, dict]:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     return json.loads(proc.stdout)
 
@@ -253,6 +254,8 @@ def _populate_header_and_pager(
     if not is_standalone and page and not page.get("unnumbered"):
         part_num = next((i + 1 for i, p in enumerate(numbered) if p["file"] == rel_in_series), 0)
         part_badge = f'<span class="where">Part {part_num} of {len(numbered)}</span>'
+    elif page and page.get("mark"):
+        part_badge = f'<span class="where">Workshop {html.escape(page["mark"])}</span>'
     elif rel_in_series == manifest.get("designSheetPage"):
         part_badge = '<span class="where">Design sheet</span>'
 

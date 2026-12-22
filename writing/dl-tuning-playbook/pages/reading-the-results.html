@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Reading the results of a tuning study · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="Notes on the Deep Learning Tuning Playbook's advice for examining a finished tuning study: search-space boundaries, sampling density, training curves, isolation plots and fair baselines.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/reading-the-results.css">
+</head>
+<body data-page="pages/reading-the-results.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 6 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+  <main id="content" class="page">
+
+    <header class="post-header">
+      <div class="post-kicker">Part 6 of 9 &middot; Around the loop</div>
+      <h1>Reading the results of a tuning study</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#extracting-insight-from-experimental-results" target="_blank" rel="noopener">Playbook &middot; Extracting insight ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=r_curves&amp;post=6">Training curves</a>
+        <a class="map-strip-step" href="flowchart.html?step=r_space&amp;post=6">Search-space edges</a>
+        <a class="map-strip-step" href="flowchart.html?step=d_dense&amp;post=6">Enough trials</a>
+        <a class="map-strip-step" href="flowchart.html?step=r_iso&amp;post=6">Isolation plots</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=6">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Before you pick a winner from a tuning study, look at the training curves, check that the best trials aren't sitting at the edge of the range you searched, and make sure several trials landed near the best one. Then compare settings using the best trial at each one, with the baseline tuned just as carefully.</p>
+    </aside>
+
+    <p class="lede">
+      A tuning study usually ends with a table of trials sorted by validation error, and it's natural to take the settings from the top row and move on. The top row is only as good as the study that produced it, though. If the learning rates stopped short of the good ones, or only one or two trials landed anywhere near them, the winner is just the best of what we happened to try. A few plots are enough to find out, and most of them take a minute to read.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="checklist">
+        <h2>Check the study before you read it</h2>
+
+        <p>Every study is run to answer a question, such as whether weight decay helps or how many layers to use. The Playbook <cite data-ref="playbook"><span class="cit-num"><a href="#ref-playbook">[1]</a></span></cite> suggests holding off on that question until you've looked at <dfn data-concept="checklist">whether the study itself went well</dfn>, and it gives a simple reason:</p>
+
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#extracting-insight-from-experimental-results" target="_blank" rel="noopener">on extracting insight from results ↗</a></span>
+          <p>However, if we ask the right questions, we will often find issues that need to be corrected before a given set of experiments can make much progress towards their original goal.</p>
+        </blockquote>
+
+        <p>I'd go through the Playbook's checks in the order below, which is my own and matches the <a href="flowchart.html?step=r_curves&amp;post=6">flowchart</a>. The training curves come first because if training itself went wrong, the numbers in all of the other plots can't be trusted either.</p>
+        <ol>
+          <li><a href="#curves">Do the training curves look healthy?</a></li>
+          <li><a href="#boundaries">Are the best trials away from the edges of the search?</a></li>
+          <li><a href="#density">Are there enough trials near the best one?</a></li>
+          <li><a href="#isolation">Which setting did best?</a></li>
+        </ol>
+
+        <p>If one of the first three turns up a problem, we fix the study and run it again before moving on to the fourth. This feels slow when you're in a hurry, but the alternative is building the next round on an answer that might be wrong. It also helps to have your code make these plots automatically at the end of every study, which the Playbook recommends because plots that take effort to make tend not to get looked at.</p>
+      </section>
+
+      <section class="prose" id="curves">
+        <h2>What the training curves show</h2>
+
+        <p>Each trial normally gets boiled down to one number, the validation error at its best checkpoint (<a href="starting-a-project.html#trial-result">Part&nbsp;2</a>). Two runs can share that number and still be very different. One might have reached it halfway through and gotten worse ever since, while the other was still improving when it ran out of steps. You'd want to do opposite things about them, and the only way to tell them apart is to plot the <dfn data-concept="training-curves">training curves</dfn>, which show the training and validation error at each step.</p>
+
+        <p>The Playbook's authors look at these for at least the best few trials of every study. If the study compares several settings, look at the best trial for each setting too, since those are the ones you'll be comparing. Here are six shapes to look for and what to do about each one.</p>
+
+        <ul class="rr-curves">
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Validation error falls, reaches a low point, and then climbs while training error keeps going down."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 27.2 L10.3 30.4 L12.5 33.4 L14.8 36.2 L17.1 39.0 L19.3 41.6 L21.6 44.1 L23.9 46.5 L26.1 48.7 L28.4 50.9 L30.7 53.0 L32.9 55.0 L35.2 56.8 L37.5 58.6 L39.7 60.4 L42.0 62.0 L44.3 63.6 L46.5 65.1 L48.8 66.5 L51.1 67.8 L53.3 69.1 L55.6 70.4 L57.9 71.6 L60.1 72.7 L62.4 73.8 L64.7 74.8 L66.9 75.8 L69.2 76.7 L71.5 77.6 L73.7 78.5 L76.0 79.3 L78.3 80.1 L80.5 80.8 L82.8 81.5 L85.1 82.2 L87.3 82.8 L89.6 83.4 L91.9 84.0 L94.1 84.6 L96.4 85.1 L98.7 85.6 L100.9 86.1 L103.2 86.6 L105.5 87.0 L107.7 87.5 L110.0 87.9 L112.3 88.2 L114.5 88.6 L116.8 89.0 L119.1 89.3 L121.3 89.6 L123.6 89.9 L125.9 90.2 L128.1 90.5 L130.4 90.8 L132.7 91.0 L134.9 91.3 L137.2 91.5 L139.5 91.7 L141.7 91.9 L144.0 92.1 L146.3 92.3 L148.5 92.5 L150.8 92.7 L153.1 92.8 L155.3 93.0 L157.6 93.1 L159.9 93.3 L162.1 93.4 L164.4 93.6 L166.7 93.7 L168.9 93.8 L171.2 93.9 L173.5 94.0 L175.7 94.1 L178.0 94.2 L180.3 94.3 L182.5 94.4 L184.8 94.5 L187.1 94.6 L189.3 94.7 L191.6 94.7 L193.9 94.8 L196.1 94.9 L198.4 94.9 L200.7 95.0 L202.9 95.1 L205.2 95.1 L207.5 95.2 L209.7 95.2 L212.0 95.3"/><path class="val" d="M8.0 27.2 L10.3 29.8 L12.5 32.2 L14.8 34.6 L17.1 36.8 L19.3 38.8 L21.6 40.8 L23.9 42.7 L26.1 44.4 L28.4 46.1 L30.7 47.7 L32.9 49.1 L35.2 50.6 L37.5 51.9 L39.7 53.1 L42.0 54.3 L44.3 55.5 L46.5 56.5 L48.8 57.5 L51.1 58.5 L53.3 59.4 L55.6 60.3 L57.9 61.1 L60.1 61.8 L62.4 62.5 L64.7 63.2 L66.9 63.9 L69.2 64.5 L71.5 65.1 L73.7 65.6 L76.0 66.1 L78.3 66.6 L80.5 67.1 L82.8 67.5 L85.1 67.9 L87.3 68.3 L89.6 68.6 L91.9 68.9 L94.1 69.1 L96.4 69.3 L98.7 69.5 L100.9 69.6 L103.2 69.7 L105.5 69.8 L107.7 69.9 L110.0 69.9 L112.3 69.9 L114.5 69.9 L116.8 69.9 L119.1 69.8 L121.3 69.7 L123.6 69.6 L125.9 69.5 L128.1 69.4 L130.4 69.2 L132.7 69.1 L134.9 68.9 L137.2 68.7 L139.5 68.5 L141.7 68.3 L144.0 68.0 L146.3 67.8 L148.5 67.5 L150.8 67.2 L153.1 67.0 L155.3 66.7 L157.6 66.3 L159.9 66.0 L162.1 65.7 L164.4 65.3 L166.7 65.0 L168.9 64.6 L171.2 64.3 L173.5 63.9 L175.7 63.5 L178.0 63.1 L180.3 62.7 L182.5 62.3 L184.8 61.8 L187.1 61.4 L189.3 61.0 L191.6 60.5 L193.9 60.0 L196.1 59.6 L198.4 59.1 L200.7 58.6 L202.9 58.1 L205.2 57.6 L207.5 57.1 L209.7 56.6 L212.0 56.1"/><text class="t-val" x="212" y="46" text-anchor="end">validation</text><text class="t-tr" x="212" y="88" text-anchor="end">training</text></svg><h3>Validation error turns back up</h3>
+            <p>The Playbook calls this problematic overfitting, and it usually means that the network has started to fit details of the training set that don't carry over to new data. Add some regularization, such as dropout, label smoothing or weight decay, or tune what you already have, and rerun the study. In particular, if a bigger model overfits, try it again with more regularization before you decide that the smaller one is better.</p></li>
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Validation error falls and then swings up and down from step to step late in training."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 27.2 L10.3 30.0 L12.5 32.8 L14.8 35.3 L17.1 37.8 L19.3 40.2 L21.6 42.5 L23.9 44.7 L26.1 46.7 L28.4 48.7 L30.7 50.6 L32.9 52.4 L35.2 54.2 L37.5 55.8 L39.7 57.4 L42.0 59.0 L44.3 60.4 L46.5 61.8 L48.8 63.1 L51.1 64.4 L53.3 65.6 L55.6 66.8 L57.9 67.9 L60.1 69.0 L62.4 70.0 L64.7 71.0 L66.9 71.9 L69.2 72.8 L71.5 73.7 L73.7 74.5 L76.0 75.3 L78.3 76.0 L80.5 76.7 L82.8 77.4 L85.1 78.1 L87.3 78.7 L89.6 79.3 L91.9 79.9 L94.1 80.4 L96.4 80.9 L98.7 81.4 L100.9 81.9 L103.2 82.4 L105.5 82.8 L107.7 83.2 L110.0 83.6 L112.3 84.0 L114.5 84.4 L116.8 84.7 L119.1 85.1 L121.3 85.4 L123.6 85.7 L125.9 86.0 L128.1 86.3 L130.4 86.6 L132.7 86.8 L134.9 87.1 L137.2 87.3 L139.5 87.5 L141.7 87.7 L144.0 87.9 L146.3 88.1 L148.5 88.3 L150.8 88.5 L153.1 88.7 L155.3 88.8 L157.6 89.0 L159.9 89.2 L162.1 89.3 L164.4 89.4 L166.7 89.6 L168.9 89.7 L171.2 89.8 L173.5 89.9 L175.7 90.0 L178.0 90.2 L180.3 90.3 L182.5 90.3 L184.8 90.4 L187.1 90.5 L189.3 90.6 L191.6 90.7 L193.9 90.8 L196.1 90.8 L198.4 90.9 L200.7 91.0 L202.9 91.1 L205.2 91.1 L207.5 91.2 L209.7 91.2 L212.0 91.3"/><path class="val" d="M8.0 27.6 L10.3 30.0 L12.5 30.4 L14.8 32.3 L17.1 34.8 L19.3 37.7 L21.6 40.4 L23.9 38.7 L26.1 41.4 L28.4 42.6 L30.7 45.9 L32.9 47.2 L35.2 47.6 L37.5 49.6 L39.7 50.5 L42.0 52.4 L44.3 51.2 L46.5 54.4 L48.8 55.3 L51.1 55.1 L53.3 58.2 L55.6 57.9 L57.9 59.0 L60.1 60.0 L62.4 60.0 L64.7 58.5 L66.9 60.7 L69.2 61.0 L71.5 63.1 L73.7 62.7 L76.0 63.6 L78.3 63.4 L80.5 65.4 L82.8 66.3 L85.1 64.2 L87.3 66.9 L89.6 66.6 L91.9 66.7 L94.1 65.6 L96.4 66.3 L98.7 66.9 L100.9 66.4 L103.2 69.7 L105.5 70.3 L107.7 69.6 L110.0 67.8 L112.3 67.0 L114.5 72.1 L116.8 68.1 L119.1 70.3 L121.3 73.8 L123.6 67.7 L125.9 66.9 L128.1 74.4 L130.4 74.1 L132.7 73.8 L134.9 74.9 L137.2 66.6 L139.5 72.0 L141.7 70.3 L144.0 75.9 L146.3 66.5 L148.5 72.4 L150.8 66.3 L153.1 73.8 L155.3 69.1 L157.6 69.8 L159.9 72.2 L162.1 76.2 L164.4 68.7 L166.7 81.4 L168.9 72.2 L171.2 67.8 L173.5 77.7 L175.7 78.6 L178.0 68.4 L180.3 81.6 L182.5 65.0 L184.8 67.1 L187.1 81.8 L189.3 72.7 L191.6 75.4 L193.9 63.5 L196.1 72.5 L198.4 72.6 L200.7 83.1 L202.9 69.3 L205.2 70.2 L207.5 81.8 L209.7 77.5 L212.0 69.1"/><text class="t-val" x="212" y="50" text-anchor="end">validation</text><text class="t-tr" x="88" y="98" text-anchor="end">training</text></svg><h3>Validation error jumps around at the end</h3>
+            <p>Where each trial ends up depends partly on luck, so small differences between trials mean very little, and it may be hard to get the same result again. The usual causes are noisy batches, a small validation set, or a learning rate that is still too high near the end. You can decay the learning rate, average the weights over the last part of training (Polyak averaging), use a larger batch, or get more validation data.</p></li>
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Both errors are still falling when training stops."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 26.2 L10.3 28.4 L12.5 30.4 L14.8 32.3 L17.1 34.2 L19.3 36.0 L21.6 37.8 L23.9 39.4 L26.1 41.1 L28.4 42.6 L30.7 44.1 L32.9 45.6 L35.2 47.0 L37.5 48.4 L39.7 49.7 L42.0 51.0 L44.3 52.3 L46.5 53.5 L48.8 54.7 L51.1 55.8 L53.3 57.0 L55.6 58.1 L57.9 59.1 L60.1 60.2 L62.4 61.2 L64.7 62.2 L66.9 63.2 L69.2 64.1 L71.5 65.1 L73.7 66.0 L76.0 66.9 L78.3 67.8 L80.5 68.7 L82.8 69.5 L85.1 70.3 L87.3 71.2 L89.6 72.0 L91.9 72.7 L94.1 73.5 L96.4 74.3 L98.7 75.0 L100.9 75.8 L103.2 76.5 L105.5 77.2 L107.7 77.9 L110.0 78.6 L112.3 79.3 L114.5 80.0 L116.8 80.6 L119.1 81.3 L121.3 81.9 L123.6 82.5 L125.9 83.2 L128.1 83.8 L130.4 84.4 L132.7 84.9 L134.9 85.5 L137.2 86.1 L139.5 86.6 L141.7 87.2 L144.0 87.7 L146.3 88.3 L148.5 88.8 L150.8 89.3 L153.1 89.8 L155.3 90.3 L157.6 90.7 L159.9 91.2 L162.1 91.7 L164.4 92.1 L166.7 92.5 L168.9 92.9 L171.2 93.4 L173.5 93.8 L175.7 94.1 L178.0 94.5 L180.3 94.9 L182.5 95.2 L184.8 95.6 L187.1 95.9 L189.3 96.2 L191.6 96.5 L193.9 96.8 L196.1 97.0 L198.4 97.3 L200.7 97.5 L202.9 97.7 L205.2 97.9 L207.5 98.0 L209.7 98.1 L212.0 98.2"/><path class="val" d="M8.0 20.5 L10.3 22.2 L12.5 23.9 L14.8 25.5 L17.1 27.1 L19.3 28.5 L21.6 30.0 L23.9 31.4 L26.1 32.7 L28.4 34.0 L30.7 35.2 L32.9 36.4 L35.2 37.6 L37.5 38.8 L39.7 39.9 L42.0 40.9 L44.3 42.0 L46.5 43.0 L48.8 44.0 L51.1 44.9 L53.3 45.9 L55.6 46.8 L57.9 47.7 L60.1 48.6 L62.4 49.4 L64.7 50.3 L66.9 51.1 L69.2 51.9 L71.5 52.7 L73.7 53.5 L76.0 54.3 L78.3 55.0 L80.5 55.8 L82.8 56.5 L85.1 57.2 L87.3 57.9 L89.6 58.6 L91.9 59.3 L94.1 60.0 L96.4 60.6 L98.7 61.3 L100.9 62.0 L103.2 62.6 L105.5 63.2 L107.7 63.9 L110.0 64.5 L112.3 65.1 L114.5 65.7 L116.8 66.3 L119.1 66.9 L121.3 67.5 L123.6 68.1 L125.9 68.6 L128.1 69.2 L130.4 69.8 L132.7 70.3 L134.9 70.9 L137.2 71.4 L139.5 71.9 L141.7 72.5 L144.0 73.0 L146.3 73.5 L148.5 74.0 L150.8 74.5 L153.1 75.0 L155.3 75.5 L157.6 76.0 L159.9 76.5 L162.1 76.9 L164.4 77.4 L166.7 77.9 L168.9 78.3 L171.2 78.7 L173.5 79.2 L175.7 79.6 L178.0 80.0 L180.3 80.4 L182.5 80.8 L184.8 81.2 L187.1 81.6 L189.3 82.0 L191.6 82.3 L193.9 82.7 L196.1 83.0 L198.4 83.3 L200.7 83.6 L202.9 83.9 L205.2 84.2 L207.5 84.4 L209.7 84.6 L212.0 84.8"/><text class="t-val" x="212" y="60" text-anchor="end">validation</text><text class="t-tr" x="120" y="95" text-anchor="end">training</text></svg><h3>Still improving at the last step</h3>
+            <p>The run stopped before it was done, so more steps would probably help, and a different learning-rate schedule might too. Keep in mind that a short budget favors settings that learn quickly, which may not be the ones that end up best. <a href="how-long-to-train.html">Part&nbsp;4</a> covers how to choose the number of steps.</p></li>
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Both errors drop quickly and then stay flat for most of training."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 27.2 L10.3 38.1 L12.5 47.3 L14.8 55.0 L17.1 61.4 L19.3 66.8 L21.6 71.3 L23.9 75.0 L26.1 78.2 L28.4 80.8 L30.7 83.0 L32.9 84.9 L35.2 86.4 L37.5 87.7 L39.7 88.8 L42.0 89.7 L44.3 90.5 L46.5 91.1 L48.8 91.7 L51.1 92.1 L53.3 92.5 L55.6 92.8 L57.9 93.1 L60.1 93.3 L62.4 93.5 L64.7 93.6 L66.9 93.7 L69.2 93.8 L71.5 93.9 L73.7 94.0 L76.0 94.1 L78.3 94.1 L80.5 94.2 L82.8 94.2 L85.1 94.2 L87.3 94.3 L89.6 94.3 L91.9 94.3 L94.1 94.3 L96.4 94.3 L98.7 94.3 L100.9 94.4 L103.2 94.4 L105.5 94.4 L107.7 94.4 L110.0 94.4 L112.3 94.4 L114.5 94.4 L116.8 94.4 L119.1 94.4 L121.3 94.4 L123.6 94.4 L125.9 94.4 L128.1 94.4 L130.4 94.4 L132.7 94.4 L134.9 94.4 L137.2 94.4 L139.5 94.4 L141.7 94.4 L144.0 94.4 L146.3 94.4 L148.5 94.4 L150.8 94.4 L153.1 94.4 L155.3 94.4 L157.6 94.4 L159.9 94.4 L162.1 94.4 L164.4 94.4 L166.7 94.4 L168.9 94.4 L171.2 94.4 L173.5 94.4 L175.7 94.4 L178.0 94.4 L180.3 94.4 L182.5 94.4 L184.8 94.4 L187.1 94.4 L189.3 94.4 L191.6 94.4 L193.9 94.4 L196.1 94.4 L198.4 94.4 L200.7 94.4 L202.9 94.4 L205.2 94.4 L207.5 94.4 L209.7 94.4 L212.0 94.4"/><path class="val" d="M8.0 25.3 L10.3 32.9 L12.5 39.4 L14.8 44.9 L17.1 49.6 L19.3 53.5 L21.6 56.8 L23.9 59.7 L26.1 62.0 L28.4 64.1 L30.7 65.8 L32.9 67.2 L35.2 68.4 L37.5 69.5 L39.7 70.4 L42.0 71.1 L44.3 71.7 L46.5 72.3 L48.8 72.7 L51.1 73.1 L53.3 73.4 L55.6 73.7 L57.9 73.9 L60.1 74.1 L62.4 74.3 L64.7 74.4 L66.9 74.5 L69.2 74.6 L71.5 74.7 L73.7 74.8 L76.0 74.9 L78.3 74.9 L80.5 75.0 L82.8 75.0 L85.1 75.0 L87.3 75.1 L89.6 75.1 L91.9 75.1 L94.1 75.1 L96.4 75.1 L98.7 75.1 L100.9 75.1 L103.2 75.2 L105.5 75.2 L107.7 75.2 L110.0 75.2 L112.3 75.2 L114.5 75.2 L116.8 75.2 L119.1 75.2 L121.3 75.2 L123.6 75.2 L125.9 75.2 L128.1 75.2 L130.4 75.2 L132.7 75.2 L134.9 75.2 L137.2 75.2 L139.5 75.2 L141.7 75.2 L144.0 75.2 L146.3 75.2 L148.5 75.2 L150.8 75.2 L153.1 75.2 L155.3 75.2 L157.6 75.2 L159.9 75.2 L162.1 75.2 L164.4 75.2 L166.7 75.2 L168.9 75.2 L171.2 75.2 L173.5 75.2 L175.7 75.2 L178.0 75.2 L180.3 75.2 L182.5 75.2 L184.8 75.2 L187.1 75.2 L189.3 75.2 L191.6 75.2 L193.9 75.2 L196.1 75.2 L198.4 75.2 L200.7 75.2 L202.9 75.2 L205.2 75.2 L207.5 75.2 L209.7 75.2 L212.0 75.2"/><text class="t-val" x="212" y="66" text-anchor="end">validation</text><text class="t-tr" x="212" y="88" text-anchor="end">training</text></svg><h3>Flat long before the end</h3>
+            <p>Most of the run isn't doing anything. You can probably train for fewer steps and spend the savings on more trials, which is also covered in <a href="how-long-to-train.html">Part&nbsp;4</a>.</p></li>
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Training error falls at first and then rises steadily, and validation error rises with it."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 29.1 L10.3 33.3 L12.5 37.3 L14.8 41.0 L17.1 44.4 L19.3 47.6 L21.6 50.6 L23.9 53.5 L26.1 56.1 L28.4 58.6 L30.7 60.9 L32.9 63.0 L35.2 65.1 L37.5 67.0 L39.7 68.7 L42.0 70.4 L44.3 71.9 L46.5 73.4 L48.8 74.7 L51.1 76.0 L53.3 77.2 L55.6 78.3 L57.9 79.3 L60.1 80.3 L62.4 81.2 L64.7 82.1 L66.9 82.9 L69.2 83.6 L71.5 84.3 L73.7 85.0 L76.0 85.6 L78.3 86.1 L80.5 86.7 L82.8 87.2 L85.1 87.6 L87.3 88.1 L89.6 88.5 L91.9 88.7 L94.1 88.9 L96.4 89.0 L98.7 89.0 L100.9 89.0 L103.2 89.0 L105.5 89.0 L107.7 88.9 L110.0 88.7 L112.3 88.6 L114.5 88.4 L116.8 88.2 L119.1 88.0 L121.3 87.8 L123.6 87.5 L125.9 87.3 L128.1 87.0 L130.4 86.7 L132.7 86.4 L134.9 86.0 L137.2 85.7 L139.5 85.3 L141.7 85.0 L144.0 84.6 L146.3 84.2 L148.5 83.8 L150.8 83.4 L153.1 83.0 L155.3 82.5 L157.6 82.1 L159.9 81.6 L162.1 81.2 L164.4 80.7 L166.7 80.2 L168.9 79.8 L171.2 79.3 L173.5 78.8 L175.7 78.3 L178.0 77.8 L180.3 77.3 L182.5 76.7 L184.8 76.2 L187.1 75.7 L189.3 75.2 L191.6 74.6 L193.9 74.1 L196.1 73.5 L198.4 73.0 L200.7 72.4 L202.9 71.8 L205.2 71.3 L207.5 70.7 L209.7 70.1 L212.0 69.5"/><path class="val" d="M8.0 27.2 L10.3 30.3 L12.5 33.2 L14.8 35.9 L17.1 38.4 L19.3 40.8 L21.6 43.0 L23.9 45.1 L26.1 47.0 L28.4 48.9 L30.7 50.6 L32.9 52.1 L35.2 53.6 L37.5 55.0 L39.7 56.3 L42.0 57.5 L44.3 58.7 L46.5 59.7 L48.8 60.7 L51.1 61.7 L53.3 62.5 L55.6 63.4 L57.9 64.1 L60.1 64.8 L62.4 65.5 L64.7 66.1 L66.9 66.7 L69.2 67.3 L71.5 67.8 L73.7 68.3 L76.0 68.7 L78.3 69.1 L80.5 69.5 L82.8 69.9 L85.1 70.2 L87.3 70.5 L89.6 70.8 L91.9 71.0 L94.1 71.0 L96.4 71.1 L98.7 71.0 L100.9 71.0 L103.2 70.9 L105.5 70.7 L107.7 70.6 L110.0 70.4 L112.3 70.2 L114.5 70.0 L116.8 69.7 L119.1 69.5 L121.3 69.2 L123.6 68.9 L125.9 68.6 L128.1 68.3 L130.4 68.0 L132.7 67.6 L134.9 67.3 L137.2 66.9 L139.5 66.5 L141.7 66.1 L144.0 65.7 L146.3 65.3 L148.5 64.9 L150.8 64.4 L153.1 64.0 L155.3 63.6 L157.6 63.1 L159.9 62.6 L162.1 62.2 L164.4 61.7 L166.7 61.2 L168.9 60.7 L171.2 60.2 L173.5 59.7 L175.7 59.2 L178.0 58.7 L180.3 58.2 L182.5 57.6 L184.8 57.1 L187.1 56.6 L189.3 56.0 L191.6 55.5 L193.9 54.9 L196.1 54.4 L198.4 53.8 L200.7 53.3 L202.9 52.7 L205.2 52.1 L207.5 51.5 L209.7 51.0 L212.0 50.4"/><text class="t-val" x="130" y="62" text-anchor="end">validation</text><text class="t-tr" x="212" y="98" text-anchor="end">training</text></svg><h3>Training error goes up</h3>
+            <p>The network is getting worse at the very thing it is being trained to do, which usually means that there's a bug in the training pipeline. I'd check the learning-rate schedule first, then whether the data changes partway through, and then whether anything was lost when the run was restarted from a checkpoint. Don't compare anything from this study until you've found it.</p></li>
+          <li><svg viewBox="0 0 220 124" role="img" aria-label="Both errors fall smoothly, jump up suddenly in the middle of training, and come back down."><path class="ax" d="M8 8V104H212"/><path class="tr" d="M8.0 27.2 L10.3 30.8 L12.5 34.3 L14.8 37.5 L17.1 40.6 L19.3 43.5 L21.6 46.2 L23.9 48.9 L26.1 51.3 L28.4 53.6 L30.7 55.8 L32.9 57.9 L35.2 59.9 L37.5 61.8 L39.7 63.5 L42.0 65.2 L44.3 66.8 L46.5 68.3 L48.8 69.7 L51.1 71.0 L53.3 72.3 L55.6 73.5 L57.9 74.6 L60.1 75.7 L62.4 76.7 L64.7 77.6 L66.9 78.5 L69.2 79.4 L71.5 80.2 L73.7 81.0 L76.0 81.7 L78.3 82.4 L80.5 83.0 L82.8 83.7 L85.1 84.2 L87.3 84.8 L89.6 85.3 L91.9 85.8 L94.1 86.3 L96.4 86.7 L98.7 87.1 L100.9 87.5 L103.2 87.9 L105.5 88.2 L107.7 88.6 L110.0 88.9 L112.3 89.2 L114.5 89.1 L116.8 81.6 L119.1 50.6 L121.3 46.5 L123.6 54.1 L125.9 60.4 L128.1 65.8 L130.4 70.2 L132.7 73.9 L134.9 77.0 L137.2 79.6 L139.5 81.8 L141.7 83.6 L144.0 85.1 L146.3 86.4 L148.5 87.5 L150.8 88.4 L153.1 89.2 L155.3 89.9 L157.6 90.4 L159.9 90.9 L162.1 91.3 L164.4 91.6 L166.7 91.9 L168.9 92.2 L171.2 92.4 L173.5 92.6 L175.7 92.8 L178.0 92.9 L180.3 93.1 L182.5 93.2 L184.8 93.3 L187.1 93.4 L189.3 93.4 L191.6 93.5 L193.9 93.6 L196.1 93.6 L198.4 93.7 L200.7 93.7 L202.9 93.8 L205.2 93.8 L207.5 93.9 L209.7 93.9 L212.0 93.9"/><path class="val" d="M8.0 27.2 L10.3 29.8 L12.5 32.2 L14.8 34.6 L17.1 36.8 L19.3 38.8 L21.6 40.8 L23.9 42.7 L26.1 44.4 L28.4 46.1 L30.7 47.7 L32.9 49.1 L35.2 50.6 L37.5 51.9 L39.7 53.1 L42.0 54.3 L44.3 55.5 L46.5 56.5 L48.8 57.5 L51.1 58.5 L53.3 59.4 L55.6 60.3 L57.9 61.1 L60.1 61.8 L62.4 62.5 L64.7 63.2 L66.9 63.9 L69.2 64.5 L71.5 65.1 L73.7 65.6 L76.0 66.1 L78.3 66.6 L80.5 67.1 L82.8 67.5 L85.1 67.9 L87.3 68.3 L89.6 68.7 L91.9 69.1 L94.1 69.4 L96.4 69.7 L98.7 70.0 L100.9 70.3 L103.2 70.5 L105.5 70.8 L107.7 71.0 L110.0 71.3 L112.3 71.5 L114.5 71.3 L116.8 63.8 L119.1 32.6 L121.3 28.5 L123.6 36.0 L125.9 42.3 L128.1 47.6 L130.4 51.9 L132.7 55.6 L134.9 58.7 L137.2 61.2 L139.5 63.3 L141.7 65.1 L144.0 66.6 L146.3 67.9 L148.5 68.9 L150.8 69.8 L153.1 70.6 L155.3 71.2 L157.6 71.7 L159.9 72.2 L162.1 72.5 L164.4 72.9 L166.7 73.1 L168.9 73.4 L171.2 73.6 L173.5 73.7 L175.7 73.9 L178.0 74.0 L180.3 74.1 L182.5 74.2 L184.8 74.3 L187.1 74.4 L189.3 74.5 L191.6 74.5 L193.9 74.6 L196.1 74.6 L198.4 74.7 L200.7 74.7 L202.9 74.7 L205.2 74.8 L207.5 74.8 L209.7 74.8 L212.0 74.9"/><text class="t-val" x="212" y="62" text-anchor="end">validation</text><text class="t-tr" x="212" y="88" text-anchor="end">training</text></svg><h3>Sudden spikes</h3>
+            <p>Training has become unstable, often because the learning rate is close to the largest one the network can handle. Learning-rate warmup and gradient clipping are the first things to try, and <a href="training-instabilities.html">Part&nbsp;7</a> goes through both.</p></li>
+        </ul>
+
+        <p>Overfitting needs a little more care, because picking the best trial can hide it. Trials that overfit get a worse validation error, so they drop down the table and the ones left at the top are the ones that overfit less. But anything that makes training worse can reduce overfitting. A learning rate that is too small does this, for example, simply because the network never gets far enough to overfit. If many of the trials in a study overfit, the winner might have a small learning rate for that reason alone, and we'd be better off adding proper regularization and letting the learning rate do its own job. This is why it's worth looking at a few of the trials further down the table as well.</p>
+
+        <p>The exception is when the thing you're studying <em>is</em> the regularization. If you're comparing amounts of dropout, you should expect the trials with little or no dropout to overfit, and there's nothing to fix.</p>
+      </section>
+
+      <section class="prose" id="boundaries">
+        <h2>Are the best trials at the edge of the search?</h2>
+
+        <p>When we set up a study, we pick a range for each hyperparameter, such as learning rates between $10^{-5}$ and $2 \times 10^{-4}$. Together these ranges make up the <dfn data-concept="search-space">search space</dfn>. They are guesses, so it's quite possible that the best value is somewhere outside.</p>
+
+        <p>To check, make a plot with one hyperparameter along the bottom and the validation error up the side, and add one point for each trial. The Playbook calls this a <dfn data-concept="axis-plot">basic hyperparameter axis plot</dfn>. You make one for every hyperparameter you varied, with a log scale for anything you searched on a log scale, and then see where the <dfn data-concept="best-trial">best trials</dfn> ended up. <a href="#fig-boundaries" class="figref">Figure 1</a> shows two of them.</p>
+
+        <figure class="schematic l-wide" id="fig-boundaries" role="group" aria-labelledby="fig-boundaries-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 1</span>
+            <span class="fig-title" id="fig-boundaries-title">The best trials move inside once the range is wide enough</span>
+            <span class="chip">From the Playbook</span>
+          </figcaption>
+          <div data-redraw="boundaries"></div>
+          <noscript class="fig-nojs"><p>Validation error against peak learning rate for two studies. In the first, which stops near 0.0002, the three best trials are at the right edge. In the second, which goes up to 0.1, they are in the middle, near 0.002.</p></noscript>
+          <p class="fig-caption">Each point is one trial, the rings mark the three best, and the crosses are trials that failed, which can happen at low learning rates too because other settings vary along with it. In the narrow study the error is still falling where the range stops. Redrawn from the figure by Godbole, Dahl, Gilmer, Shallue and Nado in the <a href="https://github.com/google-research/tuning_playbook#identifying-bad-search-space-boundaries" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. The values were read off the original image, so they are approximate.</p>
+        </figure>
+
+        <p>In the first study, all three of the best trials are bunched up at the right edge. The error was still going down when we ran out of range, so we have every reason to think that larger learning rates would do better. In the second study the range is much wider and the best trials sit in the middle, with worse ones on both sides. The best learning rate turned out to be around 0.002, about ten times larger than anything the first study tried.</p>
+
+        <p>This is the <dfn data-concept="boundary-check">boundary check</dfn>. If the best trials crowd one edge, extend the range on that side and run the study again, and keep going until they no longer do. The Playbook doesn't say how far to extend it, but for a learning rate I'd start with another factor of ten, since a small extension often leaves you at the edge again. Some edges can't be moved, of course, and the best amount of dropout may simply be zero.</p>
+
+        <p>Before you widen anything, look at what lies just past the best trials. If every trial beyond them diverged, a wider range will only give you more failed runs. The good learning rates may well be up there, but training has to be made stable before you can use them, and <a href="training-instabilities.html#diagnosis">Part&nbsp;7</a> covers how to do that.</p>
+      </section>
+
+      <section class="prose" id="density">
+        <h2>Are there enough trials near the best one?</h2>
+
+        <p>Even when the range is right, a study can have too few trials in the part that matters. <a href="#fig-density" class="figref">Figure 2</a> shows a made-up study in which we vary the learning rate and the weight decay together. The shaded strip is the region where the error is close to the lowest possible value. With 10 trials, only one of them lands there, and it could easily have been none.</p>
+
+        <figure class="fig l-text is-live" id="fig-density" role="group" aria-labelledby="fig-density-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 2</span>
+            <span class="fig-title" id="fig-density-title">Most trials land outside the good region</span>
+            <span class="chip toy">Toy study</span>
+          </figcaption>
+          <div class="rr-stage"></div>
+          <p class="rr-says" aria-live="polite"></p>
+          <label class="rr-trials"><span>Trials</span><input type="range" min="5" max="80" step="1" value="10"><output>10</output></label>
+          <noscript class="fig-nojs"><p>In this made-up study, 1 of the first 10 trials lands in the good region, 3 of the first 20, 5 of the first 40, and 9 of all 80.</p></noscript>
+          <p class="fig-caption">Drag the slider to add trials in the order they would have run. Some trials have a good learning rate and still miss, because their weight decay is off.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>The error is a smooth bowl in the logs of the learning rate and the weight decay, plus a little noise. Its lowest value is 0.23, and we call anything below 0.26 good. Trials are placed by quasi-random search between $10^{-5}$ and $10^{-1}$ in learning rate and between $10^{-7}$ and $10^{-1}$ in weight decay, and learning rates above about 0.03 diverge. No network is trained.</p>
+          </details>
+        </figure>
+
+        <p>In a real study we don't know where the good region is, so there's no strip to count against. The Playbook admits that "it can be very difficult to know" whether you've sampled enough. What its authors do is run as many trials as they can afford, look at a lot of axis plots, and <dfn data-concept="density-check">build up a feel</dfn> for how many points are in the good part. If the best trial has several neighbors with nearly the same error, that's a good sign. If it sits by itself, well below everything else, we can't tell whether we've found the bottom or just gotten closer to it than the other trials did.</p>
+
+        <p>When there are too few, you can either run more trials or tune fewer hyperparameters at once. The second option can help a lot, as we can see from a rough calculation. Suppose the good values of one hyperparameter cover a width $\Delta$ out of a range of width $W$, so that a trial has a chance of about $\Delta/W$ of landing among them. With $D$ hyperparameters it has to do this $D$ times over, so out of $K$ trials we expect</p>
+
+        <p>$$K_{\text{good}} \approx K \left(\frac{\Delta}{W}\right)^{D}$$</p>
+
+        <p>to be good in all of them. For learning rates and other hyperparameters on a log scale, the widths are measured in factors of ten. With 50 trials and a good region that covers a quarter of each range, this gives about 12 good trials for one hyperparameter, 3 for two, and less than one for three. This is my own back-of-the-envelope estimate, and it treats every hyperparameter as equally important, which is rarely the case. You can put in your own numbers here:</p>
+
+        <div class="scrub-calculator" role="region" aria-label="Expected number of trials in the good region">
+          <div class="scrub-head">
+            <span>Expected trials in the good region</span>
+            <span class="scrub-hint">Click − / + or drag a number</span>
+          </div>
+          <p class="scrub-body">
+            A study of
+            <span class="scrub-num" data-var="K" data-value="50" data-min="10" data-max="200" data-step="10" data-format="int" data-unit="trials">50 trials</span>
+            searches ranges
+            <span class="scrub-num" data-var="W" data-value="4" data-min="1" data-max="6" data-step="0.5" data-format="fixed1" data-unit="factors of ten wide">4.0 factors of ten wide</span>
+            around a good region
+            <span class="scrub-num" data-var="dg" data-value="1" data-min="0.2" data-max="2" data-step="0.1" data-format="fixed1" data-unit="wide">1.0 wide</span>
+            in
+            <span class="scrub-num" data-var="D" data-value="2" data-min="1" data-max="5" data-step="1" data-format="int" data-unit="hyperparameters">2 hyperparameters</span>.
+            About
+            <span class="scrub-out" data-formula="K * Math.pow(Math.min(1, dg / W), D)" data-format="fixed1" data-unit="trials">3.1 trials</span>
+            should land in the good region.
+          </p>
+        </div>
+
+        <p>It's also worth counting how many trials failed. The Playbook calls a trial <dfn data-concept="infeasible-trial">infeasible</dfn> if it diverged, ended up with a really bad loss, or couldn't run at all, for instance because the model didn't fit in memory. A few of these at the far end of the range are normal and even useful, because they show you where training breaks. If they make up a large part of the study, though, most of your compute is going to runs that can't win. You can usually fix this by moving the range, and sometimes by changing which quantities you search over, so that the bad combinations never come up. I'd also look for a bug, since a broken pipeline can produce lots of failed trials too.</p>
+      </section>
+
+      <section class="prose" id="isolation">
+        <h2>Comparing settings with an isolation plot</h2>
+
+        <p>Now we can go back to the question we ran the study to answer. Suppose we want to know which weight decay is best. We can't just train once at each weight decay with the same learning rate, because the best learning rate might be different for each of them. So for every weight decay we try a range of learning rates, and keep only the trial that did best. In the language of <a href="the-tuning-loop.html#roles">Part&nbsp;1</a>, weight decay is the <span data-concept="scientific-hp">scientific hyperparameter</span> and the learning rate is a <span data-concept="nuisance-hp">nuisance hyperparameter</span>.</p>
+
+        <p>Plotting those best trials against weight decay gives what the Playbook calls an <dfn data-concept="isolation-plot">isolation plot</dfn>. <a href="#fig-resnet" class="figref">Figure 3</a> is the Playbook's own example, for a ResNet-50 trained on ImageNet. Each of its five points is the best of 20 trials with different learning rates.</p>
+
+        <figure class="schematic l-text" id="fig-resnet" role="group" aria-labelledby="fig-resnet-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 3</span>
+            <span class="fig-title" id="fig-resnet-title">Choosing the weight decay for a ResNet-50</span>
+            <span class="chip">From the Playbook</span>
+          </figcaption>
+          <div data-redraw="isolation"></div>
+          <noscript class="fig-nojs"><p>Best validation error at five weight decays. The error is lowest, about 0.234, near 0.00003, and rises to 0.48 at 0.01.</p></noscript>
+          <p class="fig-caption">The best validation error at each of five weight decays. Redrawn from the figure by Godbole, Dahl, Gilmer, Shallue and Nado in the <a href="https://github.com/google-research/tuning_playbook#detecting-whether-a-change-is-useful-with-isolation-plots" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. The values were read off the original image, so they are approximate.</p>
+        </figure>
+
+        <p>We can read the answer straight off this plot. The best weight decay is around $3 \times 10^{-5}$, being off by a factor of 20 or so in either direction costs one or two percentage points, and $10^{-2}$ is far too much.</p>
+
+        <p>We can write the same thing as an equation. If $\lambda$ is the weight decay and $\eta$ is the learning rate, the height of each point is</p>
+
+        <p>$$\hat{L}_{\text{iso}}(\lambda) = \min_{\eta}\, \hat{L}(\lambda, \eta),$$</p>
+
+        <p>where $\hat{L}(\lambda, \eta)$ is the validation error of the trial with those settings and the minimum is over the learning rates we tried. The learning rate has dropped out, so what's left depends on the weight decay alone.</p>
+
+        <p>The ResNet study used five fixed values of weight decay. With quasi-random search (<a href="designing-a-study.html">Part&nbsp;5</a>), every trial gets its own weight decay, so there are no groups to take the best of. The Playbook's solution is to make some, by cutting the axis into <dfn data-concept="bucket">buckets</dfn> and keeping the best trial in each one. <a href="#fig-isolation" class="figref">Figure 4</a> goes through this one step at a time.</p>
+
+        <figure class="fig l-wide is-live" id="fig-isolation" role="group" aria-labelledby="fig-isolation-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 4</span>
+            <span class="fig-title" id="fig-isolation-title">From 100 trials to an isolation plot</span>
+            <span class="chip toy">Toy study</span>
+          </figcaption>
+          <div class="rr-stage"></div>
+          <p class="rr-says" aria-live="polite"></p>
+          <div class="rr-controls"></div>
+          <noscript class="fig-nojs"><p>One hundred made-up trials are plotted by weight decay and learning rate, then moved to their validation errors. The weight-decay axis is cut into eight buckets and the best trial in each is kept. Joined up, these form a curve that is lowest, at about 0.23, near a weight decay of 0.00004.</p></noscript>
+          <p class="fig-caption">A made-up study of 100 trials placed by quasi-random search. The numbers under the axis count the trials in each bucket, and the crosses are trials that diverged. Try changing the number of buckets.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>The error is a smooth bowl in the logs of the learning rate and the weight decay, plus a little noise. The best learning rate gets smaller as the weight decay grows. Learning rates above about 0.03 diverge. No network is trained.</p>
+          </details>
+        </figure>
+
+        <p>The curve roughly follows the bottom edge of the cloud, and this is why it's a fairer comparison than an average over all of the trials would be. A trial that sits high up usually just had a bad learning rate, which tells us nothing about its weight decay.</p>
+
+        <p>There's a tradeoff in how many buckets to use. Wide ones have plenty of trials in them but blur together weight decays that are quite different, and narrow ones may not have a single trial with a good learning rate. I'd start with around ten trials per bucket. If a bump in the curve goes away when you change the number of buckets a little, don't read much into it until you've run a few more trials there.</p>
+
+        <details class="math-aside">
+          <summary>Which way the best trial in a bucket is off</summary>
+          <p>Write $L^\star(\lambda)$ for the error we'd get with the perfect learning rate. The trials in a bucket never have exactly that learning rate, so without any noise their best error is at or above the lowest $L^\star$ in the bucket, and it comes down as we add trials. This is what makes sparse buckets sit too high.</p>
+          <p>Noise pushes the other way. If each measured error $\hat{L}_k$ is the true one plus noise with zero mean, then $\mathbb{E}[\min_k \hat{L}_k] \le \min_k \mathbb{E}[\hat{L}_k]$, because taking the minimum favors trials that got lucky. When the runs are noisy, the best trial therefore looks a bit better than it really is, and <a href="adopting-a-change.html#variance">Part&nbsp;8</a> covers how to check for this.</p>
+        </details>
+      </section>
+
+      <section class="prose" id="baseline">
+        <h2>Tune the baseline just as well</h2>
+
+        <p>An isolation plot tells us which weight decay is best. If we want to know whether to use weight decay at all, we have to compare that best point with a model that has none. The Playbook's rule here is that the baseline should have its <dfn data-concept="fair-baseline">learning rate equally well tuned</dfn>.</p>
+
+        <p>This is easy to get wrong without noticing. Suppose we tune the model with weight decay first and find that learning rates around 0.003 work best. To save time, we then train the baseline at those same learning rates and find that it does worse. In <a href="#fig-baseline" class="figref">Figure 5</a>, the baseline would have done just as well at a larger learning rate, but we never tried one. You can widen the range yourself and watch the improvement disappear.</p>
+
+        <figure class="fig l-text is-live" id="fig-baseline" role="group" aria-labelledby="fig-baseline-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 5</span>
+            <span class="fig-title" id="fig-baseline-title">A shared learning-rate range can invent an improvement</span>
+            <span class="chip toy">Interactive sketch</span>
+          </figcaption>
+          <div class="rr-sketch">
+            <svg viewBox="0 0 420 250" role="img" aria-labelledby="fig-baseline-title fig-baseline-desc">
+              <desc id="fig-baseline-desc">Validation error against learning rate for a model with weight decay and one without. The two curves are equally low, but the one without weight decay has its lowest point at a larger learning rate. A shaded range around the first curve's lowest point misses the second curve's.</desc>
+              <g class="rr-edge"><rect class="rr-window" x="197.7" y="30" width="51.0" height="176"/></g>
+              <path class="rr-axis" d="M50 20V206H404"/>
+              <path class="rr-without" d="M192.0 51.9 L195.4 59.9 L198.8 67.7 L202.2 75.2 L205.6 82.5 L209.0 89.6 L212.4 96.4 L215.8 103.0 L219.2 109.3 L222.6 115.4 L226.0 121.2 L229.4 126.8 L232.8 132.2 L236.2 137.3 L239.6 142.1 L243.0 146.7 L246.4 151.1 L249.8 155.2 L253.2 159.1 L256.6 162.7 L260.0 166.1 L263.4 169.2 L266.8 172.1 L270.2 174.8 L273.6 177.2 L277.0 179.4 L280.4 181.3 L283.8 183.0 L287.2 184.4 L290.6 185.6 L294.0 186.5 L297.4 187.2 L300.8 187.6 L304.2 187.9 L307.6 187.8 L311.0 187.5 L314.4 187.0 L317.8 186.2 L321.2 185.2 L324.6 183.9 L328.0 182.4 L331.4 180.7 L334.8 178.7 L338.2 176.4 L341.6 173.9 L345.0 171.2 L348.4 168.2 L351.8 165.0 L355.2 161.5 L358.6 157.8 L362.0 153.9 L365.4 149.7 L368.8 145.2 L372.2 140.5 L375.6 135.6 L379.0 130.4 L382.4 125.0 L385.8 119.3 L389.2 113.4 L392.6 107.2 L396.0 100.8"/>
+              <path class="rr-with" d="M112.7 51.9 L115.9 59.5 L119.1 66.8 L122.3 74.0 L125.5 80.9 L128.7 87.7 L131.9 94.2 L135.1 100.5 L138.4 106.5 L141.6 112.4 L144.8 118.0 L148.0 123.4 L151.2 128.6 L154.4 133.6 L157.6 138.4 L160.8 142.9 L164.0 147.2 L167.3 151.3 L170.5 155.2 L173.7 158.9 L176.9 162.3 L180.1 165.6 L183.3 168.6 L186.5 171.4 L189.7 173.9 L192.9 176.3 L196.2 178.4 L199.4 180.4 L202.6 182.1 L205.8 183.5 L209.0 184.8 L212.2 185.9 L215.4 186.7 L218.6 187.3 L221.8 187.7 L225.1 187.9 L228.3 187.8 L231.5 187.5 L234.7 187.1 L237.9 186.4 L241.1 185.4 L244.3 184.3 L247.5 183.0 L250.7 181.4 L254.0 179.6 L257.2 177.6 L260.4 175.4 L263.6 172.9 L266.8 170.2 L270.0 167.4 L273.2 164.3 L276.4 160.9 L279.6 157.4 L282.9 153.6 L286.1 149.7 L289.3 145.5 L292.5 141.1 L295.7 136.4 L298.9 131.6 L302.1 126.5 L305.3 121.2"/>
+              <path class="rr-gap" d="M226 153.9H248.7M226 153.9V180.9"/>
+              <circle class="rr-p-with" cx="226.0" cy="187.9" r="6"/>
+              <circle class="rr-p-without" cx="305.3" cy="187.9" r="6"/>
+              <circle class="rr-p-held" cx="248.7" cy="153.9" r="6"/>
+              <text class="rr-range-name" x="223.2" y="22" text-anchor="middle">rates we tried</text>
+              <text class="rr-t-with" x="104" y="104" text-anchor="end">with</text><text class="rr-t-with" x="104" y="121" text-anchor="end">decay</text>
+              <text class="rr-t-without" x="404" y="88" text-anchor="end">without decay</text>
+              <text x="227" y="236" text-anchor="middle">learning rate (log scale)</text>
+              <text x="24" y="113" text-anchor="middle" transform="rotate(-90 24 113)">validation error</text>
+            </svg>
+          </div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+          <p class="fig-caption">Both models can reach the same error at their own best learning rates. The open circle is the best baseline trial inside the shaded range. Drag the right edge of the range, or use the slider, to see what happens when we search further.</p>
+        </figure>
+
+        <p>The simplest way to avoid this is to give the baseline the same learning-rate range and about the same number of trials that one setting of the candidate got, before any narrowing down. Then run the boundary check on the baseline separately. In the figure, it would have caught the problem right away, because the best baseline trial is right at the edge of the shaded range.</p>
+
+        <p>Even a fair comparison can come down to luck when the difference is small, since training the same model twice gives slightly different results. <a href="adopting-a-change.html#variance">Part&nbsp;8</a> explains how to tell whether a difference is big enough to act on.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Suppose we want to know how much dropout to use in a small image classifier. We've trained it with dropout rates of 0, 0.1, 0.2, and 0.3, using 15 learning rates between $10^{-5}$ and $10^{-3}$ for each, so the study has 60 trials. The top row of the table has no dropout. The numbers are made up, but these are the steps I'd go through before believing it.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Training and validation error against step. Both fall and level off near the end of training."><path class="ax" d="M8 8V112H228"/><path class="old" d="M8.0 24.0 L13.3 31.6 L18.7 38.5 L24.1 44.7 L29.4 50.4 L34.8 55.5 L40.1 60.1 L45.5 64.3 L50.8 68.1 L56.1 71.5 L61.5 74.6 L66.8 77.4 L72.2 79.9 L77.5 82.2 L82.9 84.3 L88.2 86.1 L93.6 87.8 L99.0 89.4 L104.3 90.8 L109.7 92.0 L115.0 93.2 L120.3 94.2 L125.7 95.1 L131.1 96.0 L136.4 96.7 L141.8 97.4 L147.1 98.1 L152.4 98.6 L157.8 99.1 L163.2 99.6 L168.5 100.0 L173.8 100.4 L179.2 100.7 L184.6 101.0 L189.9 101.3 L195.2 101.6 L200.6 101.8 L205.9 102.0 L211.3 102.2 L216.7 102.4 L222.0 102.5"/><path class="ln" d="M8.0 18.0 L13.3 24.6 L18.7 30.5 L24.1 35.8 L29.4 40.5 L34.8 44.7 L40.1 48.4 L45.5 51.8 L50.8 54.8 L56.1 57.5 L61.5 59.9 L66.8 62.0 L72.2 63.9 L77.5 65.6 L82.9 67.2 L88.2 68.5 L93.6 69.8 L99.0 70.8 L104.3 71.8 L109.7 72.7 L115.0 73.5 L120.3 74.2 L125.7 74.8 L131.1 75.3 L136.4 75.8 L141.8 76.3 L147.1 76.7 L152.4 77.0 L157.8 77.3 L163.2 77.6 L168.5 77.9 L173.8 78.1 L179.2 78.3 L184.6 78.5 L189.9 78.6 L195.2 78.8 L200.6 78.9 L205.9 79.0 L211.3 79.1 L216.7 79.2 L222.0 79.3"/><text class="t-ln" x="222" y="70" text-anchor="end">validation</text><text x="222" y="98" text-anchor="end">training</text><text x="118" y="129" text-anchor="middle">training step</text></svg><h3>Do the best runs look healthy?</h3>
+            <p>Yes. We plot the <a href="#curves">training curves</a> of the best trial at each dropout rate, and in the three with dropout the validation error comes down smoothly and has leveled off by the end. Without dropout it turns up slightly near the end, which is what we'd expect when dropout is the thing we're studying.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error against learning rate. The error keeps falling up to the right edge of the range, where the three best trials are."><path class="ax" d="M8 8V112H228"/><circle class="pt-old" cx="20" cy="22" r="4"/><circle class="pt-old" cx="38" cy="34" r="4"/><circle class="pt-old" cx="52" cy="29" r="4"/><circle class="pt-old" cx="70" cy="44" r="4"/><circle class="pt-old" cx="88" cy="50" r="4"/><circle class="pt-old" cx="104" cy="47" r="4"/><circle class="pt-old" cx="120" cy="60" r="4"/><circle class="pt-old" cx="136" cy="66" r="4"/><circle class="pt" cx="151" cy="76" r="4"/><circle class="pt" cx="160" cy="83" r="4"/><circle class="pt" cx="168" cy="88" r="4"/><path class="ax" stroke-dasharray="3 4" d="M172 12V112"/><text class="t-ln" x="142" y="92" text-anchor="end">3 best</text><text x="178" y="28">never</text><text x="178" y="44">tried</text><text x="118" y="129" text-anchor="middle">learning rate</text></svg><h3>Are the best trials inside the range?</h3>
+            <p>No. When we plot error against learning rate, the best trials with dropout are all bunched up just below 0.001, <a href="#boundaries">the top of the range</a>, and nothing diverged there. We raise the limit to 0.03 and run the study again, for all four dropout rates.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation error against learning rate in the wider study. Five trials sit near the bottom of the curve and two at the far right diverged."><path class="ax" d="M8 8V112H228"/><circle class="pt-old" cx="18" cy="20" r="4"/><circle class="pt-old" cx="34" cy="32" r="4"/><circle class="pt-old" cx="50" cy="36" r="4"/><circle class="pt-old" cx="66" cy="52" r="4"/><circle class="pt-old" cx="84" cy="58" r="4"/><circle class="pt-old" cx="178" cy="64" r="4"/><circle class="pt-old" cx="192" cy="42" r="4"/><circle class="pt" cx="104" cy="80" r="4"/><circle class="pt" cx="119" cy="88" r="4"/><circle class="pt" cx="133" cy="92" r="4"/><circle class="pt" cx="147" cy="89" r="4"/><circle class="pt" cx="161" cy="79" r="4"/><path class="bad" d="M202 14l8 8m0-8l-8 8M216 14l8 8m0-8l-8 8"/><text class="t-bad" x="194" y="23" text-anchor="end">diverged</text><text class="t-ln" x="96" y="98" text-anchor="end">near the best</text><text x="118" y="129" text-anchor="middle">learning rate</text></svg><h3>Are there enough trials near the best one?</h3>
+            <p>This time the best trials are in the middle of the range. Each dropout rate has four or five trials close to its best error, which seems like <a href="#density">enough</a>. A couple of trials at the largest learning rates diverged, but they're well past the best ones, so we leave them alone.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Best validation error at four dropout rates. The error is highest without dropout, lowest and nearly equal at 0.1 and 0.2, and higher again at 0.3."><path class="ax" d="M8 8V100H228"/><path class="ln" d="M32 28L90 76L148 80L206 48"/><circle class="pt" cx="32" cy="28" r="4"/><circle class="pt" cx="90" cy="76" r="4"/><circle class="pt" cx="148" cy="80" r="4"/><circle class="pt" cx="206" cy="48" r="4"/><text x="32" y="115" text-anchor="middle">0</text><text x="90" y="115" text-anchor="middle">0.1</text><text x="148" y="115" text-anchor="middle">0.2</text><text x="206" y="115" text-anchor="middle">0.3</text><text x="118" y="131" text-anchor="middle">dropout</text></svg><h3>How much dropout should we use?</h3>
+            <p>Now we can make the <a href="#isolation">isolation plot</a>. The best errors are 26.2% without dropout, 24.8% at 0.1, 24.7% at 0.2, and 25.6% at 0.3. Dropout helps after all, and the first study missed it because the models with dropout needed larger learning rates than it allowed. The difference between 0.1 and 0.2 is too small to call from one study, so we'd <a href="adopting-a-change.html">rerun both</a> before choosing.</p></li>
+        </ol>
+
+        <p>We would have stopped at the first step if the curves had gone wrong. A best trial that was still improving at the end would mean training for longer, and one with sudden spikes would send us to <a href="training-instabilities.html">Part&nbsp;7</a>. If the trials just past 0.001 had all diverged, we would have worked on the instability before widening the range. And with only one trial close to the best error for some dropout rate, we would have run more trials for all four rates, so that they stayed equally well tuned.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>These checks come after every study you run, once the trials have finished (<a href="designing-a-study.html">Part&nbsp;5</a>). If they pass, the next step is deciding whether the difference you found is large enough to change your baseline (<a href="adopting-a-change.html">Part&nbsp;8</a>).</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 6 on the tuning process flowchart</strong>
+            Start from "Do the training curves look OK?" and follow the checks down.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=r_curves&amp;post=6">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <ol id="reflist"><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/designing-a-study.html"><small>&larr; Previous Post</small>Designing a tuning study</a><a class="next" href="../pages/training-instabilities.html"><small>Next Post &rarr;</small>Finding and fixing training instabilities</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/lib/halton.js"></script>
+  <script src="../js/lib/toyS.js"></script>
+  <script src="../js/lib/isolation.js"></script>
+  <script src="../js/data/playbook-plots.js"></script>
+  <script src="../../../assets/blog/js/core/redraw.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/reading-the-results-density.js"></script>
+  <script src="../js/figures/reading-the-results-baseline.js"></script>
+  <script src="../js/figures/reading-the-results-isolation.js"></script>
+</body>
+</html>

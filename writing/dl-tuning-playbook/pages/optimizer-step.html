@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>What an optimizer step does · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="What SGD, momentum and Adam do with the gradient in a narrow valley, why their learning rates can't be compared, and how to compare two optimizers fairly.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/optimizer-step.css">
+</head>
+<body data-page="pages/optimizer-step.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Workshop A</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Workshop A &middot; Workshops</div>
+      <h1>What an optimizer step does</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#choosing-the-optimizer" target="_blank" rel="noopener">Playbook &middot; Choosing the optimizer ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=s_arch&amp;post=A">Proven model &amp; optimizer</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=A">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Momentum and Adam are two different ways of getting along a narrow valley faster than plain gradient descent. Their learning rates mean different things, so whenever you switch optimizers, sweep the learning rate again and give both sides a similar amount of tuning before you compare them.</p>
+    </aside>
+
+    <p class="lede">
+      Most of us pick an optimizer because a paper or a codebase we trust used it, and that's a perfectly good way to start a project (<a href="starting-a-project.html">Part&nbsp;2</a>). It does help to know what the optimizer is doing with the gradient, though, because that tells you which settings you can carry over when you switch and which ones you'll have to tune again. This post is a longer look at that question for anyone who's curious, and you can tune a model perfectly well without it.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="update-step">
+        <h2>Why a narrow valley is hard</h2>
+
+        <p>Suppose you're standing on the side of a long, narrow valley in thick fog and you want to get to its lowest point. All you can feel is the slope under your feet. The ground falls away steeply toward the middle of the valley, and it also tilts very gently along the valley floor. If you walk straight downhill, you'll mostly walk across the valley, even though the place you're trying to reach is a long way along it.</p>
+
+        <p>Gradient descent has the same problem. The gradient $\nabla\ell(\theta)$ is the direction in which the loss $\ell$ rises fastest at our current weights $\theta$, and we step the opposite way:</p>
+        <p>$$\theta_{t+1} = \theta_t - \eta\,\nabla\ell(\theta_t).$$</p>
+        <p>The learning rate $\eta$ sets how far we go for a given slope, so steep directions get large steps and gentle directions get small ones. That sounds reasonable until you remember that a gentle slope can also mean that we have a long way left to go.</p>
+
+        <p>We can see this with just two weights. Let $z$ be the position along the valley floor and $x$ the position across it, with loss</p>
+        <p>$$\ell(z, x) = \tfrac{1}{2}\left(z^2 + 100\,x^2\right).$$</p>
+        <p>The loss curves 100 times more strongly across the valley than along it. If we start at $z = -10$ and $x = 1$, we need to go ten times farther along the floor than across it. The gradient there is $(-10, 100)$, though, so our step is ten times <em>larger</em> across the valley than along it, as you can see in <a href="#fig-gd-step" class="figref">Figure 1</a>.</p>
+      </section>
+
+      <figure class="fig l-wide is-live" id="fig-gd-step" role="group" aria-labelledby="fig-gd-step-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 1</span>
+          <span class="fig-title" id="fig-gd-step-title">The first step goes across the valley instead of along it</span>
+          <span class="chip toy">Interactive toy</span>
+        </figcaption>
+        <div class="os-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): From the start at $z = -10$, $x = 1$, the first gradient descent step moves 1.9 across the valley and only 0.19 along it. The lowest point is 10 away along the floor.</p></noscript>
+        <p class="fig-caption">The valley seen from above, with curves of equal loss in grey. The arrow is the first step of gradient descent, and the thin line shows where the next 39 steps go. The slider starts at 0.019, which is almost as large as this valley allows.</p>
+      </figure>
+
+      <section class="prose">
+        <p>We can't fix this by raising the learning rate. <a href="training-instabilities.html#mechanism">Part&nbsp;7</a> works out why gradient descent on a curved loss blows up above a certain learning rate, which we called the <dfn data-concept="divergence-bound">stability limit</dfn>. It's equal to 2 divided by the largest curvature (the <dfn data-concept="sharpness">sharpness</dfn>) <cite data-ref="cohen2021"><span class="cit-num"><a href="#ref-cohen2021">[2]</a></span></cite>, so here it's $2/100 = 0.02$. Along the floor, where the curvature is 1, each step then covers less than 2% of the remaining distance. In other words, the steepest direction decides how large the learning rate can be, and all of the gentler directions are stuck with the same one.</p>
+
+        <p>The larger the gap between the steepest and gentlest curvature, the slower this gets. Momentum and Adam both help, but they go about it in different ways.</p>
+      </section>
+
+      <section class="prose" id="momentum">
+        <h2>What momentum adds</h2>
+
+        <p>If you look at a few steps of gradient descent in a row, the part of the gradient that points across the valley keeps flipping sign as we bounce from wall to wall. The part that points along the floor is small, but it always points the same way. This means that if we add up the recent gradients, the first part mostly cancels and the second part builds up.</p>
+
+        <p>That running sum is what momentum keeps track of <cite data-ref="polyak1964"><span class="cit-num"><a href="#ref-polyak1964">[11]</a></span></cite>. Using the Playbook's <a href="https://github.com/google-research/tuning_playbook#what-are-the-update-rules-for-all-the-popular-optimization-algorithms" target="_blank" rel="noopener">version of the update rules</a>, and calling the sum $u$, each step is</p>
+        <p>$$\begin{aligned} u_{t+1} &amp;= \gamma\,u_t + \nabla\ell(\theta_t), \\ \theta_{t+1} &amp;= \theta_t - \eta\,u_{t+1}. \end{aligned}$$</p>
+        <p>Every step we shrink the old sum by a factor of $\gamma$, add the new gradient, and then move along the result. When the gradient stays the same for a while, the sum grows to $1/(1-\gamma)$ times a single gradient, which is 10 times for the common choice of $\gamma = 0.9$. So we pick up speed along the floor without needing a larger learning rate.</p>
+
+        <p>The price is that the sum takes a while to forget. If the slope changes, the old gradients keep pushing us in the old direction for roughly $1/(1-\gamma)$ steps, so too much momentum makes us run past the lowest point and swing back. The Playbook's authors like the Nesterov version <cite data-ref="nesterov1983"><span class="cit-num"><a href="#ref-nesterov1983">[10]</a></span></cite><cite data-ref="sutskever2013"><span class="cit-num"><a href="#ref-sutskever2013">[12]</a></span></cite>, which counts the newest gradient a little more heavily in each step, but the basic idea is the same.</p>
+      </section>
+
+      <section class="prose" id="adam">
+        <h2>What Adam adds</h2>
+
+        <p>Adam <cite data-ref="kingma2014"><span class="cit-num"><a href="#ref-kingma2014">[7]</a></span></cite> also averages recent gradients, and then does something about their size. For every weight, it keeps a second average of the squared gradient, which tells us how large that weight's gradients have been lately. It then divides each weight's step by that typical size:</p>
+        <p>$$\begin{aligned} m_{t+1} &amp;= \beta_1 m_t + (1-\beta_1)\,\nabla\ell(\theta_t), \\ v_{t+1} &amp;= \beta_2 v_t + (1-\beta_2)\,\nabla\ell(\theta_t)^2, \\ \theta_{t+1} &amp;= \theta_t - \eta\,b_{t+1}\,\frac{m_{t+1}}{\sqrt{v_{t+1}} + \epsilon}. \end{aligned}$$</p>
+        <p>The first line is momentum again, written as an average instead of a sum. The second line is the average squared gradient, and in the third line we divide by its square root. Everything here is done separately for each weight. The number $b_{t+1}$ corrects for both averages starting at zero, and it settles down to 1 after enough steps. The small constant $\epsilon$ is there to stop us from dividing by zero, although it'll turn out to do more than that <a href="#families">below</a>.</p>
+
+        <p>To see what the division does, think about the very first step. Both averages have only seen one gradient, so after the correction the ratio is just the gradient divided by its own size, which is $+1$ or $-1$. This means that every weight moves by $\eta$, whether its gradient was 100 or 0.001. On later steps the ratio is close to 1 for weights whose gradients keep agreeing, and closer to 0 for weights whose gradients keep flipping sign. In a narrow valley, that lets us move along the floor about as quickly as we move across it.</p>
+
+        <p><a href="#fig-three-rules" class="figref">Figure 2</a> runs all three rules from the same starting point.</p>
+      </section>
+
+      <figure class="fig l-wide is-live" id="fig-three-rules" role="group" aria-labelledby="fig-three-rules-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 2</span>
+          <span class="fig-title" id="fig-three-rules-title">Three optimizers in the same narrow valley</span>
+          <span class="chip toy">Live simulation</span>
+        </figcaption>
+        <div class="os-stage"></div>
+        <p class="os-says" aria-live="polite"></p>
+        <div class="player"></div>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): SGD bounces across the valley and creeps along the floor, and it needs 102 steps to arrive. Momentum starts slowly, picks up speed, and arrives after 23 steps. Adam moves at a steady pace along the floor and arrives after 27 steps, after which it runs slightly past the lowest point and comes back.</p></noscript>
+        <p class="fig-caption">The same valley drawn three times, so you can compare the positions at any step by looking straight down. Each dot is one step, and the small cross is the lowest point. A run has arrived once its loss drops below 1% of where it started and stays there for the next 300 steps.</p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>The loss is $\tfrac{1}{2}(z^2 + 100\,x^2)$, the start is $z = -10$ and $x = 1$, and the gradients are exact. SGD uses $\eta = 0.019$. Momentum uses $\eta = 0.015$ and $\gamma = 0.8$. Adam uses $\eta = 0.4$, $\beta_1 = 0.9$, $\beta_2 = 0.999$ and $\epsilon = 10^{-8}$. I tried a range of learning rates for each rule and picked ones that do well in this valley, so the step counts say nothing about how the optimizers would rank on a real network.</p>
+        </details>
+      </figure>
+
+      <section class="prose">
+        <p>SGD mostly goes from wall to wall, and its steps along the floor shrink as the slope gets gentler. Momentum starts out just as slowly and then speeds up. Adam covers nearly the same distance along the floor on each step at first, because dividing by the typical gradient size removes most of the difference between a steep slope and a gentle one. This also has a downside, which is that Adam's steps don't automatically get small as we approach the bottom. You can see it overshoot near the end, and it's one reason to lower the learning rate over the course of training (<a href="how-long-to-train.html">Part&nbsp;4</a>).</p>
+
+        <p>This toy is kind to Adam in one important way. The valley lines up with one of our two weights, so dividing each weight's step separately is exactly what's needed. If the valley ran diagonally, both weights would see a mixture of the steep and gentle slopes, and the division would help less. (In this toy at 45 degrees, a retuned Adam needs about 40 steps to arrive, compared to 27 here.) Real loss surfaces are some complicated mixture of the two, and their gradients are noisy as well, so I'd use this picture to understand what each rule does and rely on real experiments to choose between them.</p>
+      </section>
+
+      <section class="prose" id="learning-rates">
+        <h2>Why learning rates can't be compared</h2>
+
+        <p>In <a href="#fig-three-rules" class="figref">Figure 2</a>, SGD used a learning rate of 0.019 and Adam used 0.4. That looks like a learning rate 20 times larger, but the two numbers don't measure the same thing. SGD multiplies its learning rate by the gradient, so the size of the step depends on both. Adam has already divided the gradient's size out, so its learning rate is roughly the distance each weight moves per step.</p>
+
+        <p>A simple way to see the difference is to multiply the whole loss by a constant. This happens in real projects all the time, for example when somebody sums the loss over a batch instead of averaging it. The lowest point stays exactly where it was, so in some sense nothing has changed. But if we multiply the loss by 100, every gradient is 100 times larger too, and SGD needs a learning rate 100 times smaller to take the same steps. In Adam, both $m$ and $\sqrt{v}$ grow by a factor of 100, and the two cancel.</p>
+      </section>
+
+      <figure class="fig l-wide is-live" id="fig-update-rules" role="group" aria-labelledby="fig-update-rules-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 3</span>
+          <span class="fig-title" id="fig-update-rules-title">Rescaling the loss moves SGD's best learning rate and leaves Adam's alone</span>
+          <span class="chip toy">Interactive toy model</span>
+        </figcaption>
+        <div class="os-stage"></div>
+        <div class="fig-controls"><div class="ctl"><label for="os-scale">Multiply the loss by <output for="os-scale">100</output></label><input type="range" id="os-scale" min="0" max="2" step="0.02" value="2"></div></div>
+        <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With the original loss, SGD is fastest at a learning rate of about 0.019 and Adam at about 0.4. After multiplying the loss by 100, SGD is fastest at about 0.00019 and Adam is still fastest at about 0.4.</p></noscript>
+        <p class="fig-caption">The number of steps needed to arrive in the valley from <a href="#fig-three-rules" class="figref">Figure 2</a>, for a range of learning rates. SGD's curve stops where larger learning rates diverge. Adam's best is at the bottom of its curve, and the small jumps to the right of it come from overshooting. Both axes are logarithmic.</p>
+      </figure>
+
+      <section class="prose">
+        <p>With the original loss, Adam's best learning rate is about 20 times larger than SGD's. After multiplying the loss by 100, it's about 2,000 times larger, although it's still the same problem. There's no fixed conversion between the two, which is why a learning rate that worked for one optimizer tells you very little about the other.</p>
+
+        <p>The Playbook makes the same point when it discusses <a href="https://github.com/google-research/tuning_playbook#identifying-scientific-nuisance-and-fixed-hyperparameters" target="_blank" rel="noopener">which hyperparameters to vary in a study</a>. The learning rate for Nesterov momentum and the learning rate for Adam share a name, but it treats them as two different <a data-concept="conditional-hp" href="the-tuning-loop.html#conditional">conditional hyperparameters</a>, and notes that good values for the two typically differ by several orders of magnitude. In practice, this means you'll want a fresh learning-rate sweep whenever you change the optimizer. With SGD, you'll also want one whenever you change how the loss is scaled.</p>
+      </section>
+
+      <section class="prose" id="weight-decay">
+        <h2>Where weight decay goes in Adam</h2>
+
+        <p>Weight decay runs into the same division. The idea is to shrink every weight a little on each step so that weights don't grow without a good reason. With plain SGD, there are two equivalent ways to do this. We can shrink the weights directly, or we can add a penalty of $\tfrac{\lambda}{2}\lVert\theta\rVert^2$ to the loss, whose gradient $\lambda\theta$ does the shrinking for us.</p>
+
+        <p>In Adam, those two are no longer the same. If we add the penalty to the loss, its gradient gets divided by $\sqrt{v}$ along with everything else, so weights that have had large gradients end up being shrunk less than the others. AdamW <cite data-ref="loshchilov2019"><span class="cit-num"><a href="#ref-loshchilov2019">[9]</a></span></cite> avoids this by taking the shrinking out of the gradient and applying it to the weights directly:</p>
+        <p>$$\theta_{t+1} = \theta_t - \eta\,b_{t+1}\,\frac{m_{t+1}}{\sqrt{v_{t+1}} + \epsilon} - \eta\,\lambda\,\theta_t.$$</p>
+        <p>Now every weight shrinks by the same fraction. Loshchilov and Hutter found that this improved how well Adam generalized on image classification, and that it made the learning rate and weight decay easier to tune separately. They aren't completely independent in this form, since the amount of shrinking per step is $\eta\lambda$, so changing the learning rate a lot also changes the effective weight decay. It also means that a weight decay copied from an Adam setup may not suit AdamW, and I'd check which of the two your library's <code>weight_decay</code> setting refers to.</p>
+      </section>
+
+      <section class="prose" id="families">
+        <h2>Bigger optimizers contain smaller ones</h2>
+
+        <p>The Playbook describes Adam and NAdam as "more general than SGD with momentum". This has a fairly precise meaning. If we set $\gamma = 0$ in momentum, the sum only ever contains the newest gradient, and we're back to plain SGD. Something similar happens in Adam when $\epsilon$ is very large. The $\sqrt{v}$ next to it hardly matters anymore, so every weight gets divided by nearly the same number, and what's left is momentum with a rescaled learning rate.</p>
+      </section>
+
+      <figure class="schematic l-text" id="fig-optimizer-families" role="group" aria-labelledby="fig-optimizer-families-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 4</span>
+          <span class="fig-title" id="fig-optimizer-families-title">Each optimizer has the simpler ones inside it</span>
+          <span class="chip">Schematic</span>
+        </figcaption>
+        <div class="os-nest">
+          <div class="os-box os-adam">
+            <p><strong>Adam</strong> has $\eta$, $\beta_1$, $\beta_2$ and $\epsilon$. With a very large $\epsilon$, it behaves almost like</p>
+            <div class="os-box os-momentum">
+              <p><strong>SGD with momentum</strong>, which has $\eta$ and $\gamma$. With $\gamma = 0$, it's exactly</p>
+              <div class="os-box os-lane"><p><strong>SGD</strong>, which only has $\eta$.</p></div>
+            </div>
+          </div>
+        </div>
+        <p class="fig-caption">Moving inward means fixing one more setting, and every inner optimizer can be reached from the ones around it.</p>
+      </figure>
+
+      <section class="prose">
+        <details class="math-aside"><summary>Why a large ε turns Adam into momentum</summary>
+          <p>Write $g_t$ for the gradient at step $t$. Both averages start at zero, so</p>
+          <p>$$\begin{aligned} m_{t+1} &amp;= (1-\beta_1)\sum_{k=0}^{t} \beta_1^{k}\, g_{t-k}, \\ u_{t+1} &amp;= \sum_{k=0}^{t} \gamma^{k}\, g_{t-k}. \end{aligned}$$</p>
+          <p>If we choose $\gamma = \beta_1$, these only differ by a constant, $m_{t+1} = (1-\beta_1)\,u_{t+1}$. When $\epsilon$ is much larger than $\sqrt{v_{t+1}}$ for every weight, the denominator is approximately $\epsilon$, and Adam's step becomes</p>
+          <p>$$\theta_{t+1} \approx \theta_t - \frac{\eta\,(1-\beta_1)}{\epsilon}\,b_{t+1}\,u_{t+1}.$$</p>
+          <p>This is momentum with a learning rate of $\eta(1-\beta_1)/\epsilon$, apart from the correction $b_{t+1}$. With $\beta_2 = 0.999$ that correction takes a few thousand steps to settle at 1, so the early steps are different. It's also why $\eta$ has to grow along with $\epsilon$ if we want the steps to stay the same size. PyTorch and Optax correct $\sqrt{v_{t+1}}$ before they add $\epsilon$, so with a large $\epsilon$ their early steps come out larger than in the form we've written here.</p>
+        </details>
+
+        <p>Now suppose we could tune every setting perfectly. Tuning momentum would include trying $\gamma = 0$, so the best version of momentum can't be worse than the best version of SGD. By the same reasoning, the best version of Adam shouldn't be worse than the best version of momentum. This argument comes from Choi et al. (2019) <cite data-ref="choi2019"><span class="cit-num"><a href="#ref-choi2019">[1]</a></span></cite>, which is also the paper the Playbook links to when it warns that comparing optimizers is hard.</p>
+
+        <p>The argument depends on a few conditions, and they matter in practice:</p>
+        <ul>
+          <li><strong>All of the settings have to be tuned.</strong> If $\epsilon$ is stuck at its default of $10^{-8}$, Adam has no way to act like momentum and the argument no longer applies.</li>
+          <li><strong>The search has to be wide enough.</strong> Across four of their workloads, the best $\epsilon$ values that Choi et al. found spanned 10 orders of magnitude. Their NAdam result for ResNet-50 on ImageNet used $\epsilon = 9{,}475$, which very few people would think to try.</li>
+          <li><strong>There have to be enough trials.</strong> The argument is really about what happens as the tuning effort grows without limit. With a small budget, a bigger optimizer has more settings to get wrong, and the simpler one can easily come out ahead.</li>
+        </ul>
+
+        <p>When Choi et al. tuned everything as thoroughly as they could, the more general optimizers never did worse than their special cases. They also went back to two earlier studies that had reached different conclusions, and found that the rankings flipped or disappeared once more settings were tuned over wider ranges. They concluded that the choice of search space "may be the single most important factor explaining the rankings" in the comparisons they looked at.</p>
+      </section>
+
+      <section class="prose" id="fair-comparison">
+        <h2>Comparing two optimizers fairly</h2>
+
+        <p>So when you read that one optimizer beat another, it's worth checking how each of them was tuned before looking at the size of the gap. In the language of <a href="the-tuning-loop.html#roles">Part&nbsp;1</a>, the optimizer is the thing we want to learn about, and its learning rate and other settings are nuisance hyperparameters. We don't care about them for their own sake, but each optimizer needs good values for them or the comparison isn't fair.</p>
+
+        <p>That raises the question of which settings to tune when you can't afford all of them. For Adam, the Playbook suggests starting with the learning rate and adding $\beta_1$, then $\epsilon$, then $\beta_2$ as you get more trials, and <a href="designing-a-study.html#ladder">Part&nbsp;5</a> has the numbers.</p>
+
+        <p>The Playbook doesn't say how to split the trials in a head-to-head comparison, but I'd give each optimizer the same number of trials, and make sure that neither best trial sits at the edge of its search range. I'd also tune the learning-rate schedule and weight decay for both of them if you're tuning them for either one. With a small budget, what you learn is which optimizer does better <em>with that much tuning</em>. That's often the question you care about anyway, as long as you say so when you report the result.</p>
+      </section>
+
+      <section class="prose" id="beyond-adam">
+        <h2>Newer optimizers</h2>
+
+        <p>Several optimizers have become popular since the Playbook was published in 2023. Most of them go after something we've already run into, which is that Adam treats every weight separately and can't do much about a valley that runs diagonally.</p>
+
+        <ul>
+          <li><strong>Shampoo</strong> <cite data-ref="gupta2018"><span class="cit-num"><a href="#ref-gupta2018">[5]</a></span></cite> and <strong>SOAP</strong> <cite data-ref="vyas2024"><span class="cit-num"><a href="#ref-vyas2024">[13]</a></span></cite> use the fact that most weights live in matrices. They keep track of how gradients vary across the rows and the columns of each matrix and use that to rescale the step. SOAP does this by running Adam in a rotated set of coordinates, which you can think of as turning the valley until it lines up with the axes.</li>
+          <li><strong>Muon</strong> <cite data-ref="jordan2024muon"><span class="cit-num"><a href="#ref-jordan2024muon">[6]</a></span></cite> takes the momentum update for a whole weight matrix and evens out its strength in different directions, so that a few strong directions don't dominate. It's meant for the matrices in the hidden layers, and the remaining weights are usually left to AdamW. Liu et al. (2025) <cite data-ref="liu2025muon"><span class="cit-num"><a href="#ref-liu2025muon">[8]</a></span></cite> found that weight decay and careful scaling of each parameter's update were crucial for making it work on larger language models.</li>
+          <li><strong>Schedule-Free</strong> methods <cite data-ref="defazio2024"><span class="cit-num"><a href="#ref-defazio2024">[3]</a></span></cite> tackle a different problem. They replace the learning-rate decay with a form of averaging over the weights, so you don't have to decide in advance when training will end.</li>
+        </ul>
+
+        <p>I'd be careful about reading too much into the reported gains, for all of the reasons above. A new optimizer is usually tuned with care by the people who proposed it, and it's hard to know from the outside whether the baseline got the same treatment. The Playbook recommends sticking with well-established optimizers, especially at the start of a project, and I think that's still good advice. If you do want to try one of these, treat it like any other change and compare it against a baseline you've tuned equally well.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Suppose we've inherited an image classifier that's trained using SGD with momentum, with a learning rate of 0.1 and $\gamma = 0.9$. It reaches a validation accuracy of 76.1%, and somebody suggests switching to AdamW. These numbers are invented for the example.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Accuracy against learning rate for AdamW. The best trial is near 0.002 and the two largest learning rates fail."><path class="ax" d="M8 8V112H228"/><path class="ln-2" d="M24 82 L50 68 L76 51 L102 34 L128 28 L154 46"/><circle class="pt-2" cx="24" cy="82" r="4"/><circle class="pt-2" cx="50" cy="68" r="4"/><circle class="pt-2" cx="76" cy="51" r="4"/><circle class="pt-2" cx="102" cy="34" r="4"/><circle class="pt-2" cx="128" cy="28" r="4"/><circle class="pt-2" cx="154" cy="46" r="4"/><path class="bad" d="M176 96l8 8m0-8l-8 8"/><path class="bad" d="M202 96l8 8m0-8l-8 8"/><text class="t-bad" x="193" y="88" text-anchor="middle">fail</text><text class="t-2" x="128" y="18" text-anchor="middle">0.002</text><text x="118" y="129" text-anchor="middle">learning rate (AdamW)</text></svg><h3>Can we keep the learning rate?</h3>
+            <p>No, because it means something different now. We run eight short trials with AdamW at learning rates spread evenly on a log scale from $10^{-5}$ to $10^{-1}$. The best one is near 0.002, and our old value of 0.1 doesn't train at all. If we'd only tried 0.1, we would've <a href="#learning-rates">blamed the optimizer</a> for a bad learning rate.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Twenty trials for momentum and twenty trials for AdamW."><circle class="pt" cx="20" cy="36" r="5"/><circle class="pt" cx="40" cy="36" r="5"/><circle class="pt" cx="60" cy="36" r="5"/><circle class="pt" cx="80" cy="36" r="5"/><circle class="pt" cx="100" cy="36" r="5"/><circle class="pt" cx="120" cy="36" r="5"/><circle class="pt" cx="140" cy="36" r="5"/><circle class="pt" cx="160" cy="36" r="5"/><circle class="pt" cx="180" cy="36" r="5"/><circle class="pt" cx="200" cy="36" r="5"/><circle class="pt" cx="20" cy="51" r="5"/><circle class="pt" cx="40" cy="51" r="5"/><circle class="pt" cx="60" cy="51" r="5"/><circle class="pt" cx="80" cy="51" r="5"/><circle class="pt" cx="100" cy="51" r="5"/><circle class="pt" cx="120" cy="51" r="5"/><circle class="pt" cx="140" cy="51" r="5"/><circle class="pt" cx="160" cy="51" r="5"/><circle class="pt" cx="180" cy="51" r="5"/><circle class="pt" cx="200" cy="51" r="5"/><circle class="pt-2" cx="20" cy="88" r="5"/><circle class="pt-2" cx="40" cy="88" r="5"/><circle class="pt-2" cx="60" cy="88" r="5"/><circle class="pt-2" cx="80" cy="88" r="5"/><circle class="pt-2" cx="100" cy="88" r="5"/><circle class="pt-2" cx="120" cy="88" r="5"/><circle class="pt-2" cx="140" cy="88" r="5"/><circle class="pt-2" cx="160" cy="88" r="5"/><circle class="pt-2" cx="180" cy="88" r="5"/><circle class="pt-2" cx="200" cy="88" r="5"/><circle class="pt-2" cx="20" cy="103" r="5"/><circle class="pt-2" cx="40" cy="103" r="5"/><circle class="pt-2" cx="60" cy="103" r="5"/><circle class="pt-2" cx="80" cy="103" r="5"/><circle class="pt-2" cx="100" cy="103" r="5"/><circle class="pt-2" cx="120" cy="103" r="5"/><circle class="pt-2" cx="140" cy="103" r="5"/><circle class="pt-2" cx="160" cy="103" r="5"/><circle class="pt-2" cx="180" cy="103" r="5"/><circle class="pt-2" cx="200" cy="103" r="5"/><text class="t-ln" x="14" y="22">momentum, 20 trials</text><text class="t-2" x="14" y="74">AdamW, 20 trials</text></svg><h3>What should we tune, and for how long?</h3>
+            <p>We can afford 40 full trials, so we give 20 to each optimizer. For AdamW we tune the learning rate, $\beta_1$ and weight decay, and for momentum we tune the learning rate, $\gamma$ and weight decay. The old baseline gets its own 20 trials as well, because its settings were chosen a long time ago and may not be the best ones anymore.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Accuracy against learning rate for momentum. Accuracy is still rising at the edge of the first range, and it peaks just beyond it."><path class="ax" d="M8 8V112H228"/><path class="old" d="M150 12V112" stroke-dasharray="4 5"/><circle class="pt-old" cx="30" cy="92" r="4"/><circle class="pt-old" cx="58" cy="78" r="4"/><circle class="pt-old" cx="84" cy="66" r="4"/><circle class="pt-old" cx="108" cy="55" r="4"/><circle class="pt-old" cx="128" cy="47" r="4"/><circle class="pt-old" cx="142" cy="42" r="4"/><circle class="pt" cx="162" cy="32" r="4"/><circle class="pt" cx="180" cy="28" r="4"/><circle class="pt" cx="198" cy="36" r="4"/><circle class="pt" cx="216" cy="58" r="4"/><text x="144" y="20" text-anchor="end">old limit</text><text class="t-ln" x="228" y="18" text-anchor="end">new trials</text><text x="118" y="129" text-anchor="middle">learning rate (momentum)</text></svg><h3>Did either search run out of room?</h3>
+            <p>The best AdamW trials are in the middle of their range, but the best momentum trials are bunched up at the largest learning rate we allowed. We raise the upper limit and rerun that search. Its best accuracy goes from 76.3% to 76.8%, which closes most of the gap we were about to report.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Accuracy of four runs with each optimizer. The two groups overlap."><path class="ax" d="M8 112H228"/><circle class="pt" cx="66" cy="84" r="5"/><circle class="pt" cx="98" cy="84" r="5"/><circle class="pt" cx="124" cy="84" r="5"/><circle class="pt" cx="158" cy="84" r="5"/><circle class="pt-2" cx="80" cy="42" r="5"/><circle class="pt-2" cx="112" cy="42" r="5"/><circle class="pt-2" cx="140" cy="42" r="5"/><circle class="pt-2" cx="170" cy="42" r="5"/><text class="t-2" x="125" y="28" text-anchor="middle">AdamW</text><text class="t-ln" x="112" y="70" text-anchor="middle">momentum</text><text x="118" y="129" text-anchor="middle">validation accuracy</text></svg><h3>Is the difference real?</h3>
+            <p>We take the best settings for each optimizer and train them with four random seeds. AdamW averages 76.9% and momentum averages 76.8%, with individual runs spread over about half a percent. We can't tell them apart, so we keep the optimizer we already have (<a href="adopting-a-change.html">Part&nbsp;8</a>).</p></li>
+        </ol>
+
+        <p>Without the wider search in the third step, AdamW would have looked better by more than half a percent, and most of that would have come from a range that was too narrow on one side. We would have switched if it had still been clearly ahead afterward. With only eight trials for each optimizer, I'd have tuned the learning rate alone and described the result as a comparison with everything else left at its defaults.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>You choose an optimizer once near the start of a project, and most projects never need to change it. This post is mainly useful if you're thinking about switching, or if you're reading a paper that says you should.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See this step on the tuning process flowchart</strong>
+            Choosing a proven model and optimizer comes right after "Working baseline?" when the answer is "No".
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=s_arch&amp;post=A">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[4]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-choi2019">Dami Choi, Christopher J. Shallue, Zachary Nado, Jaehoon Lee, Chris J. Maddison, George E. Dahl (2019). <a href="https://arxiv.org/abs/1910.05446" target="_blank" rel="noopener">On Empirical Comparisons of Optimizers for Deep Learning</a>. arXiv:1910.05446.</li><li id="ref-cohen2021">Jeremy M. Cohen, Simran Kaur, Yuanzhi Li, J. Zico Kolter, Ameet Talwalkar (2021). <a href="https://arxiv.org/abs/2103.00065" target="_blank" rel="noopener">Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability</a>. International Conference on Learning Representations (ICLR 2021).</li><li id="ref-defazio2024">Aaron Defazio, Xingyu Alice Yang, Harsh Mehta, Konstantin Mishchenko, Ahmed Khaled, Ashok Cutkosky (2024). <a href="https://arxiv.org/abs/2405.15682" target="_blank" rel="noopener">The Road Less Scheduled</a>. arXiv:2405.15682 (NeurIPS 2024).</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-gupta2018">Vineet Gupta, Tomer Koren, Yoram Singer (2018). <a href="https://arxiv.org/abs/1802.09568" target="_blank" rel="noopener">Shampoo: Preconditioned Stochastic Tensor Optimization</a>. International Conference on Machine Learning (ICML 2018).</li><li id="ref-jordan2024muon">Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker Newhouse, Jeremy Bernstein (2024). <a href="https://kellerjordan.github.io/posts/muon/" target="_blank" rel="noopener">Muon: An optimizer for hidden layers in neural networks</a>. Technical blog post.</li><li id="ref-kingma2014">Diederik P. Kingma, Jimmy Ba (2015). <a href="https://arxiv.org/abs/1412.6980" target="_blank" rel="noopener">Adam: A Method for Stochastic Optimization</a>. International Conference on Learning Representations (ICLR 2015).</li><li id="ref-liu2025muon">Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du, Yidao Qin, Weixin Xu, Enzhe Lu, Junjie Yan, Yanru Chen, Huabin Zheng, et al. (2025). <a href="https://arxiv.org/abs/2502.16982" target="_blank" rel="noopener">Muon is Scalable for LLM Training</a>. arXiv:2502.16982.</li><li id="ref-loshchilov2019">Ilya Loshchilov, Frank Hutter (2019). <a href="https://arxiv.org/abs/1711.05101" target="_blank" rel="noopener">Decoupled Weight Decay Regularization</a>. International Conference on Learning Representations (ICLR 2019).</li><li id="ref-nesterov1983">Yurii Nesterov (1983). <a href="https://www.mathnet.ru/eng/dan46009" target="_blank" rel="noopener">A method of solving a convex programming problem with convergence rate O(1/k^2)</a>. Doklady Akademii Nauk SSSR, 269, 543-547.</li><li id="ref-polyak1964">Boris T. Polyak (1964). <a href="https://doi.org/10.1016/0041-5553(64)90137-5" target="_blank" rel="noopener">Some methods of speeding up the convergence of iteration methods</a>. USSR Computational Mathematics and Mathematical Physics, 4(5), 1-17.</li><li id="ref-sutskever2013">Ilya Sutskever, James Martens, George Dahl, Geoffrey Hinton (2013). <a href="https://proceedings.mlr.press/v28/sutskever13.html" target="_blank" rel="noopener">On the importance of initialization and momentum in deep learning</a>. Proceedings of the 30th International Conference on Machine Learning (PMLR 28(3):1139-1147).</li><li id="ref-vyas2024">Nikhil Vyas, Depen Morwani, Rosie Zhao, Mujin Kwun, Itai Shapira, David Brandfonbrener, Lucas Janson, Sham Kakade (2024). <a href="https://arxiv.org/abs/2409.11321" target="_blank" rel="noopener">SOAP: Improving and Stabilizing Shampoo using Adam</a>. arXiv:2409.11321 (ICLR 2025).</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/finishing-up.html"><small>&larr; Previous Post</small>Finishing a project</a><a class="next" href="../pages/pipeline-practice.html"><small>Next Post &rarr;</small>Input pipelines, evaluation and checkpoints</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../js/figures/optimizer-step-sim.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/optimizer-step-valley.js"></script>
+  <script src="../js/figures/optimizer-step-rescale.js"></script>
+</body>
+</html>

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Input pipelines, evaluation and checkpoints · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="Notes on the training-pipeline guidance in the Deep Learning Tuning Playbook: how to tell whether the accelerator is waiting for data, how to evaluate during training, and what changes when you train on several devices or machines.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/pipeline-practice.css">
+</head>
+<body data-page="pages/pipeline-practice.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Workshop B</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Workshop B &middot; Workshops</div>
+      <h1>Input pipelines, evaluation and checkpoints</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#additional-guidance-for-the-training-pipeline" target="_blank" rel="noopener">Playbook &middot; Training pipeline ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_wait&amp;post=B">Is it waiting for data?</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_pipe&amp;post=B">Speed up data loading</a>
+        <a class="map-strip-step" href="flowchart.html?step=s_sync&amp;post=B">Speed up evaluation or syncing</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=B">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> If your accelerator is waiting for data, load the next batch while it works on the current one. Evaluate every fixed number of steps, and keep the best few checkpoints as you go.</p>
+    </aside>
+
+    <p class="lede">
+      Most of this series is about choosing hyperparameters, and it assumes that the code around the model works well. This workshop is about that code, including how to tell whether training is slower than it should be, how to measure the model while it trains, and what changes once you train on more than one device. Checks to run before the first real run are in <a href="starting-a-project.html#preflight">Part&nbsp;2</a>, along with <a href="starting-a-project.html#tracking">how to keep track of your runs</a>.
+    </p>
+
+    <article class="post-body">
+      <section class="prose" id="pipeline">
+        <h2>Where does the accelerator wait?</h2>
+
+        <p>Before a GPU or TPU can train on a batch, something else has to prepare it. Usually that's the ordinary processor in the same machine, which reads the files, decodes them, applies any augmentation, and copies the result over to the accelerator. If the next batch isn't ready when the accelerator finishes a step, it has to wait, and when this happens on most steps we say that training is <dfn data-concept="input-pipeline">input-bound</dfn>. A faster GPU won't help much at that point, because it would just spend more of its time waiting.</p>
+
+        <p>The easiest way to find out is to take data loading out of the picture. Put one batch on the accelerator, train on that same batch over and over, and measure how many steps you get per second. Then do the same with your real data. If the two numbers are close, loading isn't the problem. If the first is a lot higher, the difference is time spent waiting for data. Leave the first few steps out of both measurements, since many frameworks compile the model at the start and those steps can be very slow.</p>
+
+        <p>This quick test isn't from the Playbook, which recommends going straight to a profiler (<a href="https://github.com/google-research/tuning_playbook#optimizing-the-input-pipeline" target="_blank" rel="noopener">Optimizing the input pipeline ↗</a>). A profiler records what the processor and the accelerator are each doing over time, so it also shows you <em>which</em> part of the loading is slow. There is one for <a href="https://jax.readthedocs.io/en/latest/profiling.html" target="_blank" rel="noopener">JAX</a> and one for <a href="https://www.tensorflow.org/guide/profiler" target="_blank" rel="noopener">TensorFlow</a>, and PyTorch has <code>torch.profiler</code>.</p>
+
+        <h3 id="prefetching">Loading the next batch early</h3>
+
+        <p>Suppose that loading a batch takes 80&nbsp;ms and a training step takes 100&nbsp;ms. In the simplest training loop, the two take turns. We load a batch, train on it, load the next one, and so on, which means that every step really takes 180&nbsp;ms. But the loader has nothing to do while the accelerator is busy, so it could be getting the next batch ready during that time. This is called <strong>prefetching</strong>, and <a href="#fig-input-timeline" class="figref" data-static-figref="1">Figure 1</a> shows what it does to the timeline.</p>
+
+        <figure class="fig l-wide is-live" id="fig-input-timeline" role="group" aria-labelledby="fig-input-timeline-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 1</span>
+            <span class="fig-title" id="fig-input-timeline-title">Loading ahead hides the loading time</span>
+            <span class="chip toy">Interactive toy</span>
+          </figcaption>
+          <div class="ppt-stage"></div>
+          <p class="ppt-says" aria-live="polite"></p>
+          <div class="ppt-controls"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): With 80 ms to load a batch and 100 ms per step, taking turns gives one step every 180 ms. If the next batch is loaded during the current step, there is one step every 100 ms. If loading takes 150 ms, loading ahead gives one step every 150 ms, so the accelerator still waits 50 ms for each batch.</p></noscript>
+          <p class="fig-caption">A loader (orange) and an accelerator (blue), where the numbers are batches and the dashed blocks are time spent waiting. Every training step takes 100&nbsp;ms. The thin lines show when each finished batch is handed over. The playback speeds up once the pattern repeats.</p>
+        </figure>
+
+        <p>With prefetching, a step only takes as long as the slower of the two jobs. When loading takes 80&nbsp;ms, it's completely hidden behind the training step and we go from 5.6 steps per second to 10. If you raise the loading time to 150&nbsp;ms, prefetching still helps, but the loader can't keep up and the accelerator waits 50&nbsp;ms for every batch. Preparing batches further ahead wouldn't change this, because the loader is falling behind on average, so we'd have to make the loading itself faster.</p>
+
+        <p>Prefetching is usually one setting. In TensorFlow it's <code>tf.data.Dataset.prefetch</code>. In PyTorch, setting <code>num_workers</code> above zero in the <code>DataLoader</code> moves loading into separate processes that prepare batches in the background. The default is zero, which loads each batch in the main process, so loading and training take turns whenever that process has to wait for the accelerator.</p>
+
+        <h3 id="pipeline-causes">When loading is too slow</h3>
+
+        <p>If the accelerator still waits with prefetching turned on, the Playbook lists a few common causes:</p>
+        <ul>
+          <li><strong>The data is far away.</strong> Reading over a network adds a delay to every batch. Copying the dataset to a local disk before training often fixes this.</li>
+          <li><strong>There is too much preprocessing.</strong> Decoding and resizing large images can easily take longer than a training step. Anything that comes out the same every time can be done once, ahead of time, and saved.</li>
+          <li><strong>Something forces the two to take turns again.</strong> Normally your code hands a step to the accelerator and moves on without waiting for the answer. If you ask for the loss after every step, for example by calling <code>.item()</code> in PyTorch, it has to stop until the step is finished. When the same code also prepares the batches, the overlap is gone. Logging every 100 steps instead takes care of most of it.</li>
+        </ul>
+
+        <p>It also helps in general to run more loaders in parallel, so that two loaders that each need 150&nbsp;ms deliver a batch every 75&nbsp;ms on average. You can also drop any fields you don't use as early as possible, so that you aren't decoding and copying data that nobody looks at. It's fine to stop before the pipeline is perfect, though. The Playbook points out that a slower pipeline can be worth accepting for other reasons, such as using less disk space.</p>
+
+        <p>Once loading is fixed, it's worth timing your batch sizes again (<a href="batch-size.html#feasible">Part&nbsp;3</a>). A slow loader limits how many examples per second you can get at any batch size, so the largest useful one may be bigger than you thought.</p>
+      </section>
+
+      <section class="prose" id="evaluation">
+        <h2>Evaluating during training</h2>
+
+        <p>The Playbook (<a href="https://github.com/google-research/tuning_playbook#evaluating-model-performance" target="_blank" rel="noopener">Evaluating model performance ↗</a>) separates three ways to measure how good a model is, which mostly differ in how much they cost and how close they are to the real use of the model:</p>
+        <ul>
+          <li><strong>Periodic evaluation</strong> happens during training. Every so often we stop and compute the validation loss, often on only part of the validation data.</li>
+          <li><strong>Offline evaluation</strong> uses the full validation or test sets, chosen to look like the data the model will see in practice. This can be slow and fairly involved.</li>
+          <li><strong>Online evaluation</strong> measures the model while real people are using it. This is the measurement you care about in the end, but it's rarely practical while you're still developing the model.</li>
+        </ul>
+
+        <p>Nearly everything in this series relies on periodic evaluation. It gives us the training curves, it tells us which checkpoint to keep, and it produces the numbers we compare between trials. So it needs to be cheap enough to run often and still agree with the offline evaluation it stands in for.</p>
+
+        <p>One easy way to make it cheaper is to use a bigger batch. During training, the network has to store its intermediate activations to compute the gradients. Evaluation doesn't need gradients, so there's more memory left over, and the evaluation batch can be at least as large as the training batch.</p>
+
+        <h3 id="step-clock">Every fixed number of steps</h3>
+
+        <p>It's tempting to evaluate on a timer, say every ten minutes, because then you know exactly how much time you're spending on it. The Playbook advises against this:</p>
+
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#setting-up-periodic-evaluations" target="_blank" rel="noopener">on setting up periodic evaluations ↗</a></span>
+          <p>Periodic evaluations should be done at regular step intervals, not time intervals.</p>
+        </blockquote>
+
+        <p>Computers don't always run at the same speed, though. Another job might be using the same disk, or the network might be slow for a while. The model doesn't learn anything extra during that time, but a timer keeps going off, so we end up with a lot of evaluations of nearly the same model. <a href="#fig-clocks" class="figref" data-static-figref="1">Figure 2</a> shows one run that slows down partway through, evaluated both ways.</p>
+
+        <figure class="fig l-wide is-live" id="fig-clocks" role="group" aria-labelledby="fig-clocks-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 2</span>
+            <span class="fig-title" id="fig-clocks-title">A timer bunches evaluations together when training slows down</span>
+            <span class="chip toy">Live simulation</span>
+          </figcaption>
+          <div class="pps-stage"></div>
+          <p class="fig-says" aria-live="polite">In this run, the timer picks a checkpoint from the slow stretch and the step schedule doesn't.</p>
+          <div class="fig-knobs pps-more"></div>
+          <noscript class="fig-nojs"><p>Static summary (JavaScript disabled): A run slows from 10 to 3 steps per second between steps 10,000 and 11,800. A 25-second timer evaluates 25 times in that stretch and picks step 10,075 as the best checkpoint. Evaluating every 250 steps gives 8 evaluations there and picks step 6,500, close to the true minimum near step 6,640.</p></noscript>
+          <p class="fig-caption">The same simulated run evaluated on two schedules, from step 4,000 on. The grey curve is the validation loss without noise, the dots are the noisy values we'd actually measure, and the ring marks the lowest one. I picked a first run where the two schedules disagree, and the buttons draw new ones.</p>
+          <details class="fig-model"><summary>How this toy works</summary>
+            <p>Training runs at 10 steps per second, except between 1,000 and 1,600 seconds, when it drops to 3. The validation loss at step $t$ is $0.2 + e^{-t/1000} + 0.01 \ln(1 + t/1000)$ plus random noise with standard deviation $0.003$. Without the noise, the lowest point is near step 6,640. The figure uses seed 8. Over seeds 1 to 1,000, the best checkpoint fell inside the slow stretch in 17% of the runs with the timer and in 6% with the step schedule.</p>
+          </details>
+        </figure>
+
+        <p>The slow stretch gets 25 evaluations on the timer and only 8 on the step schedule. Because each measurement has some noise in it, taking more of them gives more chances for one to come out low by luck. Here that's enough to move the best checkpoint from step 6,500 to step 10,075, where the model is actually a little worse. Over 1,000 repeats of this simulation, the timer picked a checkpoint from the slow stretch in 17% of the runs, compared to 6% for the step schedule. The checkpoints it picked were usually only a tiny bit worse, so for me the better reason to count steps is that every run gets evaluated at the same points and you can compare them directly.</p>
+
+        <p>This matters even more when you compare trials. If one trial happened to run on a slow machine, the timer gives it more evaluations than the others and therefore a slightly better best score. With a fixed number of steps between evaluations, every trial of the same length gets the same number of chances.</p>
+
+        <p>A regular schedule also makes some bugs easier to spot. The Playbook mentions that a repeating pattern in the validation loss can mean that the training data isn't being shuffled properly, or that some of the test data is also in the training set. One likely reason is that an epoch is always the same number of steps, so something that goes wrong once per epoch shows up at the same spacing on a plot against steps. Against time, that spacing would stretch and shrink with the speed of the machine, and the pattern would be easy to miss.</p>
+
+        <h3 id="padding">When the last batch isn't full</h3>
+
+        <p>Suppose that we have 10 validation examples and evaluate them in batches of 4. The last batch only has 2 real examples in it, and most pipelines fill the other 2 slots with padding so that every batch has the same shape. If we then average over all 12 slots, the padding counts as data. For instance, if the real examples have an average loss of 0.50 and each padded slot adds a loss of 2.00, we'd report 0.75.</p>
+
+        <p>The Playbook's fix is to give each example a weight $w_i$, which is 1 for real examples and usually 0 for padding, and to compute</p>
+        <p>$$\bar{\ell} = \frac{\sum_i w_i\,\ell_i}{\sum_i w_i} .$$</p>
+        <p>The top adds up the losses of the real examples and the bottom counts how many there were, so we get 0.50 again. It's safest to add up the top and the bottom separately over all of the batches and divide once at the end. If you average each batch first and then average those averages, the 2 examples in the last batch count twice as much as the others.</p>
+
+        <p>While you're setting this up, save the model's predictions on a few individual examples as well. When a score looks strange later, being able to see what the model actually said is often the fastest way to work out why.</p>
+      </section>
+
+      <section class="prose" id="sample">
+        <h2>Choosing what to evaluate on</h2>
+
+        <p>If the full validation set takes too long, we can evaluate on a smaller <dfn data-concept="evaluation-sample">sample</dfn> of it during training. The first thing to check is that the sample agrees with the full set. Take a few checkpoints, evaluate them on both, and make sure the scores are close.</p>
+
+        <p>The second is that the sample is large enough to see the improvements you're looking for. For a model that gets about 90% of its examples right, the accuracy measured on 1,000 random examples is typically off by about 1 percentage point just because of which examples were chosen. With 10,000 examples, that drops to about 0.3 points. If you're hoping to notice an improvement of half a point, 1,000 examples probably won't do.</p>
+
+        <details class="math-aside"><summary>Where these numbers come from</summary>
+          <p>If the true accuracy is $p$ and we measure it on $n$ independent examples, the standard error is $$\mathrm{SE} = \sqrt{\frac{p\,(1-p)}{n}} .$$ With $p = 0.9$, this is $0.0095$ for $n = 1{,}000$ and $0.003$ for $n = 10{,}000$. When two models are evaluated on the same examples, the uncertainty in their difference is usually smaller than this suggests, because both tend to get the same easy examples right and the same hard ones wrong. That's a good reason to keep the sample fixed for the whole study.</p>
+        </details>
+
+        <p>Rare classes need some extra care, because the number that matters is how many examples of <em>that class</em> you have. As the Playbook puts it, an improvement of 0.05 in sensitivity (the fraction of a class that the model finds) "sounds exciting, but was it just one more example correct?" With 20 examples in the class, an improvement of 0.05 is exactly one example, as you can see in <a href="#fig-rare-class" class="figref" data-static-figref="1">Figure 3</a>. For small classes, log the number of correct examples next to the percentage, so that you can tell.</p>
+
+        <figure class="schematic l-text" id="fig-rare-class" role="group" aria-labelledby="fig-rare-class-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 3</span>
+            <span class="fig-title" id="fig-rare-class-title">A gain of 0.05 can be a single example</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="ppr">
+            <div class="ppr-row"><span class="ppr-name">Before</span><span class="ppr-dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></span><span class="ppr-val">15 of 20 (0.75)</span></div>
+            <div class="ppr-row"><span class="ppr-name">After</span><span class="ppr-dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="new"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></span><span class="ppr-val">16 of 20 (0.80)</span></div>
+          </div>
+          <p class="fig-caption">Each square is one validation example from a rare class. Filled squares are correct, and the orange one is the only change.</p>
+        </figure>
+      </section>
+
+      <section class="prose" id="checkpoints">
+        <h2>Keeping the best checkpoints</h2>
+
+        <p>You're probably saving checkpoints already, so that a run can pick up where it left off if the machine goes down. The Playbook (<a href="https://github.com/google-research/tuning_playbook#saving-checkpoints-and-retrospectively-selecting-the-best-checkpoint" target="_blank" rel="noopener">Saving checkpoints ↗</a>) suggests using them to choose the final model too. Train for a fixed number of steps, keep the best few checkpoints seen so far, and pick the best one at the end. The last checkpoint often isn't the best one, because the validation loss tends to bounce around once it has leveled off. <a href="starting-a-project.html#trial-result">Part&nbsp;2</a> goes through this in more detail.</p>
+
+        <p>For the pipeline, this means that after each evaluation, we compare the new score with the ones we've kept and replace the worst if the new one is better. It helps to keep the most recent checkpoint separately, since that's the one you need for restarting. This also means that you usually don't need to stop runs early. The length was decided in advance, and if the model starts to get worse halfway through, the best version has already been saved.</p>
+      </section>
+
+      <section class="prose" id="batchnorm">
+        <h2>Batch norm across devices</h2>
+
+        <p>Most layers treat every example separately, so it doesn't matter to them how a batch is split up. Batch normalization <cite data-ref="ioffe2015"><span class="cit-num"><a href="#ref-ioffe2015">[5]</a></span></cite> is the exception. For each feature $z$, it takes the mean $\bar{z}$ and variance $s^2$ over a group of $n$ examples and rescales</p>
+        <p>$$\hat{z}_i = \frac{z_i - \bar{z}}{\sqrt{s^2 + \epsilon}},$$</p>
+        <p>where $\epsilon$ is a small number that avoids dividing by zero. In other words, what the network does with one example depends on which other examples are in its group.</p>
+
+        <p>If you train on several devices, each one normally computes these statistics from its own share of the batch. A batch of 16 on two devices gives groups of 8, and the same batch on four devices gives groups of 4 (<a href="#fig-norm-multihost" class="figref" data-static-figref="1">Figure 4</a>). The means and variances are noisier in smaller groups, so changing the number of devices changes the training problem, even though the batch size and every other setting are the same. The same thing happens if you change the batch size and keep the devices. <cite data-ref="goyal2017">Goyal et al. (2017) <span class="cit-num"><a href="#ref-goyal2017">[3]</a></span></cite> dealt with this in their large-batch ImageNet experiments by always using 32 examples per group.</p>
+
+        <figure class="schematic l-text" id="fig-norm-multihost" role="group" aria-labelledby="fig-norm-multihost-title">
+          <figcaption class="fig-head">
+            <span class="fig-num" data-static-fignum="1">Figure 4</span>
+            <span class="fig-title" id="fig-norm-multihost-title">Which examples are normalized together</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="ppn">
+            <div class="ppn-row"><span class="ppn-name">Batch norm on 2 devices</span><span class="ppn-strip" aria-hidden="true"><span class="ppn-dev"><span class="ppn-group" style="flex-grow:8"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group alt" style="flex-grow:8"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span></span><span class="ppn-n">groups of 8</span></div>
+            <div class="ppn-row"><span class="ppn-name">Batch norm on 4 devices</span><span class="ppn-strip" aria-hidden="true"><span class="ppn-dev"><span class="ppn-group" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group alt" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group alt" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span></span><span class="ppn-n">groups of 4</span></div>
+            <div class="ppn-row is-sync"><span class="ppn-name">Synchronized batch norm on 4 devices</span><span class="ppn-strip" aria-hidden="true"><span class="ppn-dev"><span class="ppn-group"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group"><i></i><i></i><i></i><i></i></span></span></span><span class="ppn-n">all 16 examples</span></div>
+            <div class="ppn-row"><span class="ppn-name">Ghost batch norm on 2 devices</span><span class="ppn-strip" aria-hidden="true"><span class="ppn-dev"><span class="ppn-group" style="flex-grow:4"><i></i><i></i><i></i><i></i></span><span class="ppn-group alt" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span><span class="ppn-dev"><span class="ppn-group" style="flex-grow:4"><i></i><i></i><i></i><i></i></span><span class="ppn-group alt" style="flex-grow:4"><i></i><i></i><i></i><i></i></span></span></span><span class="ppn-n">groups of 4</span></div>
+            <div class="ppn-row"><span class="ppn-name">Layer norm</span><span class="ppn-strip" aria-hidden="true"><span class="ppn-dev"><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span></span><span class="ppn-dev"><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span><span class="ppn-group" style="flex-grow:1"><i></i></span><span class="ppn-group alt" style="flex-grow:1"><i></i></span></span></span><span class="ppn-n">each example alone</span></div>
+          </div>
+          <p class="fig-caption">The same batch of 16 examples each time. Neighboring squares of the same color are normalized together, and the gaps separate the devices.</p>
+        </figure>
+
+        <p>There are a few ways to stop the group size from changing. <strong>Synchronized</strong> batch norm shares the statistics between devices, so the group is always the whole batch. <dfn data-concept="ghost-batch-norm">Ghost batch norm</dfn> <cite data-ref="hoffer2017"><span class="cit-num"><a href="#ref-hoffer2017">[4]</a></span></cite> splits the examples into groups of a fixed size, however large the batch is. This is the one you want when you compare batch sizes, since it keeps normalization the same while the batch changes. The Playbook mentions anecdotal reports, mostly on ImageNet, that groups of about 64 work better than larger ones, and Hoffer et al. used 128.</p>
+
+        <p>The simplest option is to not use batch norm at all. Layer norm <cite data-ref="ba2016"><span class="cit-num"><a href="#ref-ba2016">[1]</a></span></cite>, RMSNorm <cite data-ref="zhang2019rmsnorm"><span class="cit-num"><a href="#ref-zhang2019rmsnorm">[7]</a></span></cite> and group norm <cite data-ref="wuhe2018"><span class="cit-num"><a href="#ref-wuhe2018">[6]</a></span></cite> normalize each example using only its own features, so there's nothing to keep in sync. The Playbook notes that layer norm can often replace batch norm, and for a new model that's where I'd start.</p>
+
+        <h3 id="batchnorm-details">If you do need batch norm</h3>
+
+        <p>The Playbook (<a href="https://github.com/google-research/tuning_playbook#batch-normalization-implementation-details" target="_blank" rel="noopener">Batch normalization implementation details ↗</a>) warns about two problems that are easy to miss, because neither one causes an error:</p>
+        <ul>
+          <li><strong>The moving averages.</strong> When we evaluate, batch norm uses averages of the mean and variance that it collected during training. Each device has its own version of them. Some implementations just save the ones from the first device, so the rest is thrown away. They should be averaged over the devices before each evaluation or checkpoint. It's fine to only do it then, since they aren't used during training.</li>
+          <li><strong>The group size in ghost batch norm.</strong> Some implementations don't do the right thing if a device has more examples than one group should have. Check that the statistics really are computed from the number of examples you asked for.</li>
+        </ul>
+      </section>
+
+      <section class="prose" id="multihost">
+        <h2>Training on several machines</h2>
+
+        <p>For very large jobs, training is spread over several machines, or hosts, that each have their own accelerators. In a <dfn data-concept="multi-host">multi-host</dfn> job, every machine usually runs a copy of the same program. This means that you have to say explicitly when something should only happen once, and when the machines should do different things. Here is what the Playbook (<a href="https://github.com/google-research/tuning_playbook#considerations-for-multi-host-pipelines" target="_blank" rel="noopener">Considerations for multi-host pipelines ↗</a>) recommends. The right-hand column is my own summary of what tends to go wrong otherwise.</p>
+
+        <div class="table-scroll ppm-wrap" tabindex="0" role="region" aria-label="What each machine should do">
+          <table class="ppm">
+            <thead><tr><th scope="col"></th><th scope="col">What to do</th><th scope="col">What happens otherwise</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Logs and checkpoints</th><td>Write them from one machine</td><td>Every machine writes the same files, possibly at the same time</td></tr>
+              <tr><th scope="row">Seed for the initial weights</th><td>Same on every machine</td><td>The copies of the model start out different</td></tr>
+              <tr><th scope="row">Seed for shuffling and augmentation</th><td>Different on every machine for augmentation. For shuffling, check how your loader splits the data</td><td>The machines can train on the same examples. PyTorch's <code>DistributedSampler</code>, for one, needs the <em>same</em> shuffling seed everywhere</td></tr>
+              <tr><th scope="row">Data files</th><td>Split them between the machines</td><td>Every machine reads everything, which is slower</td></tr>
+              <tr><th scope="row">Batch norm statistics</th><td>Average them before evaluating or saving</td><td>The saved model only reflects part of the data</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>The two seeds are the easiest to get wrong, because a single seed for everything works perfectly well on one machine. A quick check I'd add, which isn't in the Playbook, is to have every machine print a checksum of its weights and of its first batch. The weights should all match and the batches should all be different.</p>
+
+        <p>One of these rules has an exception that the Playbook doesn't cover. If the model is too large for one device, its weights can be split over many of them, as in PyTorch's FSDP <cite data-ref="zhao2023"><span class="cit-num"><a href="#ref-zhao2023">[8]</a></span></cite>. No single device has the whole model then, so it's common for each process to save its own part of the checkpoint.</p>
+
+        <p>Finally, all of the machines have to finish a step before the next one can start, so one slow machine slows down everyone. If a multi-host job is slower than it should be and the average loading time looks fine, look at each machine separately.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+
+        <p>Suppose we're training an image classifier on one GPU, and a run that we expected to finish overnight is only a third of the way through by morning. I've made up all of the numbers here.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Two bars of steps per second. The same batch repeated runs at 10 steps per second and the real loader at 4."><path class="ln" style="stroke-width:20;stroke-linecap:butt" d="M8 38H158"/><text x="8" y="23">same batch over and over</text><text class="" x="166" y="43">10 per s</text><path class="bad" style="stroke-width:20;stroke-linecap:butt" d="M8 98H68"/><text x="8" y="83">with the real loader</text><text class="t-bad" x="76" y="103">4 per s</text></svg><h3>Is the GPU waiting for data?</h3>
+            <p>We train on the same batch over and over and get 10 steps per second. With the real data we get 4. So a step that should take 100&nbsp;ms is taking 250&nbsp;ms, and the <a href="#pipeline">other 150&nbsp;ms</a> must have something to do with loading.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="One step of 250 ms, made up of 30 ms of reading, 120 ms of preprocessing and 100 ms of training."><path class="old" style="stroke-width:22;stroke-linecap:butt" d="M8 68H33.4"/><path class="bad" style="stroke-width:22;stroke-linecap:butt" d="M35.4 68H139"/><path class="ln" style="stroke-width:22;stroke-linecap:butt" d="M141 68H228"/><text x="8" y="46">read</text><text x="8" y="100">30</text><text class="t-bad" x="87" y="46" text-anchor="middle">preprocess</text><text x="87" y="100" text-anchor="middle">120</text><text class="t-ln" x="184" y="46" text-anchor="middle">train</text><text x="184" y="100" text-anchor="middle">100 ms</text></svg><h3>Which part of loading is slow?</h3>
+            <p>The profiler shows 30&nbsp;ms of reading and then 120&nbsp;ms of decoding and resizing, with the GPU idle the whole time. So the loader and the GPU are taking turns, and most of the loading time is preprocessing, so a faster disk wouldn't help much.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Milliseconds between batches: 150 with one worker, which is above the 100 ms step, and 75 with two workers, which is below it."><path class="ax" d="M8 112H228"/><path class="bad" style="stroke-width:44;stroke-linecap:butt" d="M60 112V22"/><path class="ln" style="stroke-width:44;stroke-linecap:butt" d="M130 112V67"/><path class="ax" style="stroke-dasharray:4 4;stroke:var(--ink-2);stroke-width:1.5" d="M8 52H228"/><text x="228" y="46" text-anchor="end">one step</text><text class="t-bad" x="60" y="16" text-anchor="middle">150 ms</text><text class="t-ln" x="158" y="90">75 ms</text><text x="60" y="129" text-anchor="middle">1 worker</text><text x="130" y="129" text-anchor="middle">2 workers</text></svg><h3>Is prefetching enough?</h3>
+            <p>Not with one worker. If loading and training overlap, we'd still get only one batch every 150&nbsp;ms, or 6.7 steps per second. With two workers, a batch is ready every 75&nbsp;ms on average, which is faster than a step. We set <code>num_workers</code> to 2 and get our 10 steps per second.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Time for 1,000 steps and one evaluation. With the full validation set, 100 seconds of training are followed by 60 seconds of evaluation. With a sample, evaluation takes 12 seconds."><path class="ln" style="stroke-width:22;stroke-linecap:butt" d="M8 40H135.5"/><path class="bad" style="stroke-width:22;stroke-linecap:butt" d="M137.5 40H212"/><path class="ln" style="stroke-width:22;stroke-linecap:butt" d="M8 98H135.5"/><path class="bad" style="stroke-width:22;stroke-linecap:butt" d="M137.5 98H151"/><text x="8" y="20">full validation set</text><text x="8" y="78">sample</text><text x="72" y="129" text-anchor="middle">100 s of training</text><text class="t-bad" x="220" y="64" text-anchor="end">60 s of evaluation</text><text class="t-bad" x="160" y="103">12 s</text></svg><h3>Where does the rest of the time go?</h3>
+            <p>The run still takes longer than it should. Every 1,000 steps, or 100 seconds of training, we stop for 60 seconds to evaluate on all 50,000 validation images. We switch to <a href="#sample">a fixed sample</a> of 10,000, which takes 12 seconds, and check on a few saved checkpoints that it gives nearly the same accuracy as the full set.</p></li>
+        </ol>
+
+        <p>If the two speeds in the first step had been the same, we would have skipped the loader and gone straight to evaluation, checkpoints, and logging. Mostly reading time in the profiler would have meant copying the data to a local disk before adding any workers. It's also possible for everything to check out because the GPU really is busy the whole time, and then the way to finish sooner is a shorter run (<a href="how-long-to-train.html">Part&nbsp;4</a>), a smaller model, or more hardware.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>It's best to sort these things out before you start tuning, while you're choosing the batch size. Changing the evaluation schedule or the validation sample later makes new trials hard to compare with old ones.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Workshop B on the tuning process flowchart</strong>
+            Start from "Is it waiting for data?" and follow either branch back to timing the batch sizes.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=d_wait&amp;post=B">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[2]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-ba2016">Jimmy Lei Ba, Jamie Ryan Kiros, Geoffrey E. Hinton (2016). <a href="https://arxiv.org/abs/1607.06450" target="_blank" rel="noopener">Layer Normalization</a>. arXiv:1607.06450.</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-goyal2017">Priya Goyal, Piotr Dollar, Ross Girshick, Pieter Noordhuis, Lukasz Wesolowski, Aapo Kyrola, Andrew Tulloch, Yangqing Jia, Kaiming He (2017). <a href="https://arxiv.org/abs/1706.02677" target="_blank" rel="noopener">Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour</a>. arXiv:1706.02677.</li><li id="ref-hoffer2017">Elad Hoffer, Itay Hubara, Daniel Soudry (2017). <a href="https://arxiv.org/abs/1705.08741" target="_blank" rel="noopener">Train longer, generalize better: closing the generalization gap in large batch training of neural networks</a>. Advances in Neural Information Processing Systems (NeurIPS 2017).</li><li id="ref-ioffe2015">Sergey Ioffe, Christian Szegedy (2015). <a href="https://proceedings.mlr.press/v37/ioffe15.html" target="_blank" rel="noopener">Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift</a>. Proceedings of the 32nd International Conference on Machine Learning (PMLR 37:448-456).</li><li id="ref-wuhe2018">Yuxin Wu, Kaiming He (2018). <a href="https://arxiv.org/abs/1803.08494" target="_blank" rel="noopener">Group Normalization</a>. Proceedings of the European Conference on Computer Vision (ECCV 2018), pp. 3-19.</li><li id="ref-zhang2019rmsnorm">Biao Zhang, Rico Sennrich (2019). <a href="https://arxiv.org/abs/1910.07467" target="_blank" rel="noopener">Root Mean Square Layer Normalization</a>. Advances in Neural Information Processing Systems (NeurIPS 2019).</li><li id="ref-zhao2023">Yanli Zhao, Andrew Gu, Rohan Varma, Liang Luo, Chien-Chin Huang, Min Xu, Less Wright, Hamid Shojanazeri, Myle Ott, Sam Shleifer, Alban Desmaison, Can Balioglu, et al. (2023). <a href="https://arxiv.org/abs/2304.11277" target="_blank" rel="noopener">PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel</a>. arXiv:2304.11277.</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/optimizer-step.html"><small>&larr; Previous Post</small>What an optimizer step does</a><a class="next" href="../pages/reference.html"><small>Next Post &rarr;</small>Rules, glossary and notation</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/format.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../js/lib/curves.js"></script>
+  <script src="../js/lib/clock.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/pipeline-practice-timeline.js"></script>
+  <script src="../js/figures/pipeline-practice-schedule.js"></script>
+</body>
+</html>

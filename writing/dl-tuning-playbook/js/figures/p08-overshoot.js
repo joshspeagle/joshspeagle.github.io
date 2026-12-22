@@ -1,172 +1,96 @@
 /*
- * p08-overshoot.js: gradient descent on a one-dimensional quadratic (#fig-overshoot), on page 8 #mechanism.
+ * p08-overshoot.js: gradient descent on a one-dimensional bowl (#fig-overshoot, Part 7 #mechanism).
  *
- * One idea: gradient descent on L(theta) = mu theta^2 / 2 multiplies the distance to the minimum by
- * (1 - eta mu) at every step, so it converges when eta < 2 / mu and diverges when eta > 2 / mu. A
- * larger curvature mu has a smaller largest stable step. The curvature is mu (SPEC section 2); the
- * choice keys stay 'narrow' (mu = 4) and 'wide' (mu = 2) for URL and tour compatibility.
+ * One idea: a step on mu theta^2 / 2 multiplies the distance from the bottom by 1 - eta mu, so the
+ * weight settles when eta < 2 / mu and flies out of the bowl when eta > 2 / mu.
  *
- * Exact arithmetic, no noise: theta_{t+1} = (1 - eta mu) theta_t from theta_0 = THETA0.
- *
- * Panels (side by side from 640 px, stacked on a phone):
- * (a) the quadratic: L against theta, the parabola in the context tone and the iterates joined in
- * order as a trail (model blue), the start ringed.
- * (b) theta_t against step t, linear axes: markers joined by a line, the minimum (theta = 0) a
- * reference level, crosses on the frame's edge for iterates that leave it.
- * Parameters: eta (slider, 0.05 to 0.75 in steps of 0.05) and bowl (segment: wide mu = 2, narrow
- * mu = 4). No presets: the guided tour sets the values (data-params), so the controls stay at two.
+ * Exact arithmetic without noise, from theta = -2, for 12 steps. The left panel shows the steps on the
+ * bowl and the right panel shows the same weight against step.
  */
 (function () {
   'use strict';
   var TP = window.TP = window.TP || {};
-  var ID = 'fig-overshoot';
-  var THETA0 = -2, STEPS = 12, XMAX = 3.2;
-  var H = { wide: 2, narrow: 4 };
-  var YMAX_A = 0.5 * H.narrow * XMAX * XMAX;
+  var NS = 'http://www.w3.org/2000/svg', START = -2, STEPS = 12, WIDE = 3.2;
+  function el(tag, attrs, parent, text) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function path(p) { return 'M' + p.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join('L'); }
 
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2); }
-  function sgn(v) { return v < 0 ? '−' + f2(-v) : f2(v); }
+  function init(fig) {
+    var stage = fig.querySelector('.over-stage'), says = fig.querySelector('.fig-says'), host = fig.querySelector('.fig-knobs');
+    var mu = 4, muTo = 4, eta = 0.2, knob, raf = 0, last = 0, id = 0;
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function apply(values) {
-    var h = H[values.bowl], eta = values.eta, r = 1 - eta * h, th = THETA0, rows = [];
-    for (var t = 0; t <= STEPS; t++) {
-      rows.push({ key: 's' + t, t: t, theta: th, loss: 0.5 * h * th * th, inside: Math.abs(th) <= XMAX });
-      th = r * th;
+    function panel(w, h, label) {
+      var s = el('svg', { width: w, height: h, viewBox: '0 0 ' + w + ' ' + h, role: 'img', 'aria-label': label }, stage);
+      s.clip = 'over-clip-' + (id = 1 - id);
+      return s;
     }
-    var firstOut = null;
-    for (var i = 0; i < rows.length; i++) if (!rows[i].inside) { firstOut = rows[i].t; break; }
-    return { eta: eta, bowl: values.bowl, h: h, eh: eta * h, ratio: r, limit: 2 / h, rows: rows, firstOut: firstOut };
-  }
+    function draw() {
+      var W = stage.clientWidth, phone = W < 640, gap = 32, w = phone ? W : (W - gap) / 2, h = phone ? 230 : 290, top = 26, bot = h - 40, i;
+      var th = [START];
+      for (i = 0; i < STEPS; i++) th.push(th[i] * (1 - eta * mu));
+      stage.textContent = '';
+      /* the bowl, with the same vertical scale for both curvatures */
+      var a = panel(w, h, 'The bowl-shaped loss with the steps of gradient descent on it'), high = 2 * WIDE * WIDE;
+      function X(v) { return 8 + (w - 16) * (v + WIDE) / (2 * WIDE); }
+      function Y(v) { return bot - (bot - top) * 0.5 * mu * v * v / high; }
+      el('rect', { x: 0, y: top - 6, width: w, height: bot - top + 16 }, el('clipPath', { id: a.clip }, a));
+      var g = el('g', { 'clip-path': 'url(#' + a.clip + ')' }, a), bowl = [];
+      for (i = 0; i <= 120; i++) { var v = -WIDE + 2 * WIDE * i / 120; bowl.push([X(v), Y(v)]); }
+      el('path', { d: path(bowl), class: 'over-bowl' }, g);
+      el('path', { d: path(th.map(function (v) { return [X(v), Y(v)]; })), class: 'over-trail' }, g);
+      th.forEach(function (v, i) { el('circle', { cx: X(v), cy: Y(v), r: i ? 5 : 7, class: i ? 'over-dot' : 'over-start' }, g); });
+      el('text', { x: 0, y: 14, class: 'over-name' }, a, 'loss');
+      el('text', { x: X(START) - 12, y: Y(START) + 5, 'text-anchor': 'end' }, a, 'start');
+      el('text', { x: w / 2, y: h - 8, 'text-anchor': 'middle' }, a, 'weight');
+      /* the same weight against step */
+      var b = panel(w, h, 'The weight at each step'), L = 30, mid = (top + bot) / 2;
+      function S(t) { return L + (w - L - 10) * t / STEPS; }
+      function V(v) { return mid - (bot - top) / 2 * v / WIDE; }
+      el('rect', { x: 0, y: top - 6, width: w, height: bot - top + 12 }, el('clipPath', { id: b.clip }, b));
+      [-2, 0, 2].forEach(function (v) {
+        el('line', { x1: L, x2: w - 10, y1: V(v), y2: V(v), class: v ? 'over-grid' : 'over-floor' }, b);
+        el('text', { x: L - 9, y: V(v) + 5, 'text-anchor': 'end' }, b, String(v).replace('-', '\u2212'));
+      });
+      el('text', { x: w - 10, y: V(0) - 8, 'text-anchor': 'end' }, b, 'bottom of the bowl');
+      g = el('g', { 'clip-path': 'url(#' + b.clip + ')' }, b);
+      el('path', { d: path(th.map(function (v, t) { return [S(t), V(v)]; })), class: 'over-trail' }, g);
+      th.forEach(function (v, i) { el('circle', { cx: S(i), cy: V(v), r: i ? 5 : 7, class: i ? 'over-dot' : 'over-start' }, g); });
+      [0, 4, 8, 12].forEach(function (t) { el('text', { x: S(t), y: bot + 20, 'text-anchor': 'middle' }, b, t); });
+      el('text', { x: 0, y: 14, class: 'over-name' }, b, 'weight');
+      el('text', { x: (L + w) / 2, y: h - 4, 'text-anchor': 'middle' }, b, 'training step');
 
-  function regime(s) {
-    if (Math.abs(s.eh - 2) < 1e-9) return 'edge';
-    if (s.eh > 2) return 'diverge';
-    if (s.eh > 1 + 1e-9) return 'zigzag';
-    return 'smooth';
-  }
-
-  var pa = null, pb = null, cur = null, curCtx = { hold: false };
-  function C() { return TP.chart; }
-  function margin(w, phone) { return phone ? { t: 8, r: 12, b: 38, l: 44 } : { t: 10, r: 16, b: 42, l: 50 }; }
-
-  function build(f) {
-    pa = C().panel(f.panels, {
-      key: 'a', letter: '(a)', describe: 'loss against the weight, with the steps of gradient descent',
-      note: ' ',
-      xDomain: [-XMAX, XMAX], yDomain: [0, YMAX_A],
-      xLabel: 'weight θ', yLabel: 'loss',
-      xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: function (d, px) { return px < 140 ? [0, 10, 20] : [0, 5, 10, 15, 20]; },
-      grid: 'y',
-      aspect: function (w, phone) { return phone ? 200 / Math.max(w, 1) : 0.72; },
-      maxHeight: function (w, phone) { return phone ? 200 : 290; },
-      margin: margin
+      var p = eta * mu, t = p < 0.98 ? 'Each step covers part of the distance to the bottom, so the weight slides in from one side.'
+        : p < 1.02 ? 'The first step lands almost exactly on the bottom.'
+        : p < 1.98 ? 'Each step overshoots the bottom but ends up closer to it than the last one, so the weight still settles.'
+        : p < 2.02 ? 'This is right at the limit, so the weight keeps hopping between the two sides without getting any closer.'
+        : 'Each step ends up farther from the bottom than the last one, so the weight flies out of the bowl.';
+      t = 'With this curvature, the limit is ' + (2 / muTo).toFixed(1) + '. ' + t;
+      if (says.textContent !== t) says.textContent = t;
+      return t;
+    }
+    TP.choice(host, 'Shape of the bowl', [[4, 'Steep bowl (\u03bc = 4)'], [2, 'Gentle bowl (\u03bc = 2)']], 4, function (v) {
+      muTo = v; last = window.performance.now();
+      if (still) { mu = v; knob.redraw(); return; }
+      function tick(now) {
+        mu += (muTo - mu) * (1 - Math.exp(-Math.min(50, now - last) / 140)); last = now;
+        if (Math.abs(mu - muTo) < 0.004) mu = muTo;
+        knob.redraw();
+        raf = mu === muTo ? 0 : window.requestAnimationFrame(tick);
+      }
+      if (!raf) raf = window.requestAnimationFrame(tick);
     });
-    pb = C().panel(f.panels, {
-      key: 'b', letter: '(b)', describe: 'the weight against step',
-      note: ' ',
-      xDomain: [0, STEPS], yDomain: [-XMAX, XMAX],
-      xLabel: 'step', yLabel: 'weight θ',
-      xTicks: [0, 2, 4, 6, 8, 10, 12], yTicks: [-3, -2, -1, 0, 1, 2, 3],
-      grid: 'y',
-      aspect: function (w, phone) { return phone ? 200 / Math.max(w, 1) : 0.72; },
-      maxHeight: function (w, phone) { return phone ? 200 : 290; },
-      margin: margin
-    });
-    pa.update(drawA);
-    pb.update(drawB);
+    knob = fig.knob = TP.slider(host, { label: 'Learning rate', min: 0.05, max: 1.2, value: 0.2, text: function (v) { return v.toFixed(2); }, draw: function (v) { eta = v; return draw(); } });
+    var was = stage.clientWidth;
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      if (stage.clientWidth !== was) { was = stage.clientWidth; window.requestAnimationFrame(knob.redraw); }
+    }).observe(stage);
   }
-
-  function drawA(p) {
-    var s = cur;
-    if (!s) return;
-    var c = C(), bowl = [];
-    for (var k = 0; k <= 160; k++) {
-      var x = -XMAX + 2 * XMAX * k / 160;
-      bowl.push({ x: x, y: 0.5 * s.h * x * x });
-    }
-    c.line(p, bowl, function (d) { return d.x; }, function (d) { return d.y; }, { role: 'context', series: 'bowl', key: 'bowl' });
-    /* the iterates in order; the trail is clipped at the frame, so a run that leaves shows the
-       first step out as a segment to the edge */
-    var pts = [];
-    for (var i = 0; i < s.rows.length; i++) {
-      var r = s.rows[i];
-      pts.push([r.theta, r.loss]);
-      if (!r.inside) break;
-    }
-    c.trail(p, pts, { role: 'model', series: 'steps', key: 'steps', head: false });
-    var inside = s.rows.filter(function (r) { return r.inside; });
-    c.markers(p, inside, function (r) { return r.theta; }, function (r) { return r.loss; }, { role: 'model', series: 'steps', key: function (r) { return r.key; } });
-    c.ring(p, s.rows[0].theta, s.rows[0].loss, { role: 'model', series: 'steps', key: 'start' });
-    p.setNote('ημ = ' + f2(s.eh) + (p.phone ? '' : ', stable for η < 2/μ = ' + f2(s.limit)));
-    c.place(p, [
-      { id: 'bowl', text: p.phone ? 'loss' : 'loss ½μθ²', role: 'context', series: 'bowl', feature: { type: 'line', of: 'bowl' } },
-      { id: 'start', text: 'start', role: 'model', series: 'steps', feature: { type: 'point', x: s.rows[0].theta, y: s.rows[0].loss, r: 10 } }
-    ], curCtx);
-  }
-
-  function drawB(p) {
-    var s = cur;
-    if (!s) return;
-    var c = C();
-    c.ref(p, { y: 0 }, { kind: 'level', role: 'ref', series: 'min', key: 'min' });
-    var shown = [];
-    for (var i = 0; i < s.rows.length; i++) { shown.push(s.rows[i]); if (!s.rows[i].inside) break; }
-    c.line(p, shown, function (r) { return r.t; }, function (r) { return r.theta; }, { role: 'model', series: 'theta', key: 'theta', weight: 2 });
-    c.markers(p, shown.filter(function (r) { return r.inside; }), function (r) { return r.t; }, function (r) { return r.theta; },
-      { role: 'model', series: 'theta', key: function (r) { return 'm' + r.key; } });
-    var out = shown.filter(function (r) { return !r.inside; });
-    var up = out.filter(function (r) { return r.theta > 0; }), down = out.filter(function (r) { return r.theta < 0; });
-    if (up.length) c.cross(p, up, function (r) { return r.t; }, function () { return null; }, { role: 'model', series: 'theta', key: 'out-up', edge: 'top' });
-    if (down.length) c.cross(p, down, function (r) { return r.t; }, function () { return null; }, { role: 'model', series: 'theta', key: 'out-down', edge: 'bottom' });
-    p.setNote('each step multiplies θ by 1 − ημ = ' + sgn(s.ratio));
-    c.place(p, [], curCtx);
-  }
-
-  function draw(state, ctx) {
-    if (!pa) build(ctx.fig);
-    cur = state;
-    curCtx = ctx || { hold: false };
-    pa.update();
-    pb.update();
-  }
-
-  function readout(s) {
-    var head = 'At η = ' + f2(s.eta) + ' with curvature μ = ' + s.h + ', ημ = ' + f2(s.eh) + ' and each step multiplies the distance to the minimum by ' + sgn(s.ratio) + '. ';
-    switch (regime(s)) {
-      case 'smooth': return head + 'The weight approaches the minimum from one side without crossing it.';
-      case 'zigzag': return head + 'The weight crosses to the other side of the minimum on each step, and each iterate is closer to the minimum than the last.';
-      case 'edge': return head + 'The weight alternates between −2 and 2 indefinitely, neither converging nor diverging.';
-      default: return head + 'Each iterate is farther from the minimum than the last, and the weight leaves the frame at step ' + s.firstOut + '. The largest stable learning rate at this curvature is 2/μ = ' + f2(s.limit) + '.';
-    }
-  }
-
-  function quantities(s) {
-    return { eta: s.eta, h: s.h, eh: s.eh, ratio: s.ratio, limit: s.limit, 'first-out': s.firstOut };
-  }
-
-  function init(el) {
-    TP.fig(el, {
-      kind: 'fixed',
-      params: {
-        eta: {
-          type: 'number', default: 0.2, domain: [0.05, 0.75], snap: 0.05, change: 'cut', ghost: false,
-          control: 'slider', label: 'Learning rate η', format: f2,
-          ticks: function (v) { var lim = 2 / H[v.bowl || 'narrow']; return lim <= 0.75 ? [{ value: lim, text: '2/μ' }] : []; }
-        },
-        bowl: {
-          type: 'choice', default: 'narrow', domain: ['narrow', 'wide'], change: 'cut', ghost: false,
-          control: 'segment', label: 'Curvature', labels: { narrow: 'μ = 4', wide: 'μ = 2' }
-        }
-      },
-      apply: apply,
-      draw: draw,
-      readout: readout,
-      quantities: quantities
-    });
-  }
-
-  document.addEventListener('tp:ready', function () {
-    var el = document.getElementById(ID);
-    if (el && TP.fig && TP.chart) init(el);
-  });
+  function boot() { var f = document.getElementById('fig-overshoot'); if (f && TP.slider) init(f); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

@@ -1,0 +1,65 @@
+/* Reading the results of a tuning study: curve sketches and the page's own figures.
+   Shared semantic tokens only, so both themes work. */
+
+/* ---------- training-curve sketches beside their explanations ---------- */
+.rr-curves { list-style: none; margin: 1.6rem 0; padding: 0; }
+.rr-curves > li { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 4px 28px; margin: 0 0 1.9rem; }
+.rr-curves svg { grid-row: 1 / span 2; width: 100%; height: auto; margin-top: 4px; overflow: visible; }
+main.page .rr-curves h3 { margin: 0; font-size: 1.1rem; }
+main.page .rr-curves p { margin: 0; }
+.rr-curves text { font-family: var(--font); font-size: 13px; }
+.rr-curves .ax { fill: none; stroke: var(--axis); stroke-width: 1; }
+.rr-curves .val { fill: none; stroke: var(--model); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.rr-curves .tr { fill: none; stroke: var(--third); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.rr-curves text.t-val { fill: var(--model-label); }
+.rr-curves text.t-tr { fill: var(--third-label); }
+
+/* ---------- plots drawn by this page's scripts ---------- */
+.rr-stage svg, .rr-sketch svg { display: block; overflow: visible; }
+.rr-sketch { display: flex; justify-content: center; }
+.rr-sketch svg { width: 100%; max-width: 520px; height: auto; }
+.rr-stage text, .rr-sketch text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); }
+.rr-grid { stroke: var(--ink-3); opacity: 0.22; }
+.rr-axis { fill: none; stroke: var(--axis); stroke-width: 1.2; }
+.rr-back { fill: var(--surface); }
+.rr-dot { fill: var(--model); }
+.rr-lost { fill: var(--context); opacity: 0.5; }
+.rr-bad { fill: none; stroke: var(--data); stroke-width: 2; stroke-linecap: round; }
+.rr-stage .rr-fail { fill: var(--data-label); }
+.rr-cut { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.8; }
+.rr-curve { fill: none; stroke: var(--model); stroke-width: 3; stroke-linejoin: round; stroke-linecap: butt; stroke-dasharray: 1 1; }
+.rr-good { fill: var(--model-tint); }
+.rr-stage .rr-good-name { fill: var(--model-label); font-weight: 600; }
+.rr-says { min-height: 3.1em; margin-top: 14px; }
+#fig-density .rr-says { min-height: 0; }
+#fig-isolation .rr-says { min-height: 4.7em; }
+.rr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.player { flex: 1 1 300px; display: flex; gap: 14px; align-items: center; }
+.player-btn { min-width: 104px; }
+.player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+.rr-buckets { display: flex; align-items: center; gap: 8px; }
+.rr-trials { display: flex; align-items: center; gap: 14px; width: 100%; }
+.rr-trials input { flex: 1; min-width: 0; height: 44px; accent-color: var(--reader); }
+.rr-trials output { min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- the baseline sketch ---------- */
+.rr-with { fill: none; stroke: var(--model); stroke-width: 3; stroke-linecap: round; }
+.rr-without { fill: none; stroke: var(--third); stroke-width: 3; stroke-linecap: round; }
+.rr-window { fill: var(--context); opacity: 0.16; }
+.rr-p-with { fill: var(--model); }
+.rr-p-without { fill: var(--third); }
+.rr-p-held { fill: var(--surface); stroke: var(--third); stroke-width: 2.5; }
+.rr-sketch .rr-t-with { fill: var(--model-label); font-weight: 600; }
+.rr-sketch .rr-t-without { fill: var(--third-label); font-weight: 600; }
+.rr-gap { fill: none; stroke: var(--data); stroke-width: 2; }
+.rr-sketch .rr-t-gap { fill: var(--data-label); font-weight: 600; }
+
+@media (max-width: 639px) {
+  .rr-sketch text { font-size: 16.5px; }
+  .rr-curves > li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rr-curves svg { grid-row: auto; max-width: 280px; order: 1; }
+  .rr-curves h3 { order: 0; }
+  .rr-curves p { order: 2; }
+}
+.rr-gap { fill: none; stroke: var(--data); stroke-width: 2; stroke-dasharray: 4 4; }
+.rr-edge { pointer-events: all; }

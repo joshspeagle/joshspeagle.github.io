@@ -1,0 +1,32 @@
+/* #fig-warmup: the valley animation and its playback controls. */
+.valley-stage { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.valley-stage svg { display: block; flex: none; overflow: visible; }
+.valley-stage text { font-family: inherit; font-size: 14px; fill: var(--ink-2); }
+.valley-strip { fill: var(--model-tint); }
+.valley-rib { fill: none; stroke: var(--ink-3); stroke-width: 1; opacity: 0.4; }
+.valley-floor { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.valley-here { fill: none; stroke: var(--model); stroke-width: 3; stroke-linecap: round; }
+.valley-arc { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: 0.5; }
+.valley-step { fill: var(--ink); }
+.valley-ball { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.valley-grid { stroke: var(--ink-3); opacity: 0.25; }
+.valley-plan { fill: none; stroke: var(--third); stroke-width: 1.5; stroke-dasharray: 4 5; opacity: 0.6; }
+.valley-over { fill: var(--data); opacity: 0.45; }
+.valley-limit { fill: none; stroke: var(--model); stroke-width: 3; stroke-linejoin: round; }
+.valley-lr { fill: none; stroke: var(--third); stroke-width: 3; stroke-linejoin: round; }
+.valley-limit-dot { fill: var(--model); }
+.valley-lr-dot { fill: var(--third); }
+.valley-stage .valley-limit-text { fill: var(--model-label); font-weight: 600; }
+.valley-stage .valley-lr-text { fill: var(--third-label); font-weight: 600; }
+.valley-cross { fill: none; stroke: var(--data); stroke-width: 3.5; stroke-linecap: round; }
+.valley-stage .valley-cross-text { fill: var(--data-label); font-weight: 600; }
+.valley-says { min-height: 3.1em; }
+.valley-controls { display: grid; gap: 10px; }
+.valley-runs { display: flex; flex-wrap: wrap; gap: 8px; }
+.player { display: flex; gap: 14px; align-items: center; }
+.player-btn { min-width: 104px; }
+.player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+.valley-reach { fill: none; stroke: var(--ink); stroke-width: 14; stroke-linecap: round; }
+.valley-swing { fill: none; stroke: var(--ink-2); stroke-width: 1.3; stroke-linejoin: round; }
+.valley-swing-dot { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; }
+.valley-controls .choice { margin: 0; }

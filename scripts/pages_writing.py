@@ -13,12 +13,17 @@ under writing/<series-slug>/ so writing.html stays scannable.
 from pages_shared import clean_text, esc_text, url_attr
 
 
+def _part_label(num):
+    """Two-digit number for a numbered part, or the letter of a workshop."""
+    return f"{num:02d}" if isinstance(num, int) else esc_text(num)
+
+
 def _render_part(part):
     """Render one compact table-of-contents row for a series part."""
     return (
         f'<li class="wr-part">'
         f'<a class="wr-part-link" href="{url_attr(part.get("url", "#"))}">'
-        f'<span class="wr-part-num" aria-hidden="true">{int(part.get("num", 0)):02d}</span>'
+        f'<span class="wr-part-num" aria-hidden="true">{_part_label(part.get("num", 0))}</span>'
         f'<span class="wr-part-body">'
         f'<span class="wr-part-title">{esc_text(part.get("title", ""))}</span>'
         f'</span>'
@@ -33,7 +38,7 @@ def _render_series(series):
     landing = url_attr(series.get("landingUrl", "#"))
     start = url_attr(series.get("startUrl", landing))
     acts = series.get("acts", [])
-    n_parts = sum(len(a.get("parts", [])) for a in acts)
+    n_parts = sum(isinstance(p.get("num"), int) for a in acts for p in a.get("parts", []))
 
     meta_bits = [esc_text(series.get("kind", "Series")), f"{n_parts} parts", esc_text(series.get("date", ""))]
     meta = " · ".join(b for b in meta_bits if b)

@@ -3984,10 +3984,10 @@
           "id": "dl-tuning-playbook",
           "title": "Notes on the Deep Learning Tuning Playbook",
           "kind": "Interactive series",
-          "date": "Published November 22, 2026 · Updated December 8, 2026",
+          "date": "Updated December 22, 2026",
           "year": 2026,
           "landingUrl": "writing/dl-tuning-playbook/index.html",
-          "startUrl": "writing/dl-tuning-playbook/pages/01-the-tuning-loop.html",
+          "startUrl": "writing/dl-tuning-playbook/pages/the-tuning-loop.html",
           "flowchartUrl": "writing/dl-tuning-playbook/pages/flowchart.html",
           "referenceUrl": "writing/dl-tuning-playbook/pages/reference.html",
           "sourceUrl": "https://github.com/google-research/tuning_playbook",
@@ -4001,77 +4001,103 @@
           ],
           "acts": [
             {
-              "num": "Act I",
-              "title": "Experimental method and setup",
-              "description": "How to run experiments you can trust, and the decisions made once at the start of a project.",
+              "num": "Start here",
+              "title": "An overview of the loop",
+              "description": "Why it helps to tune one question at a time.",
               "parts": [
                 {
                   "num": 1,
                   "title": "Tuning a network one question at a time",
-                  "url": "writing/dl-tuning-playbook/pages/01-the-tuning-loop.html",
-                  "summary": "The incremental tuning loop, scoring a run by its best checkpoint, and the roles that make comparisons fair."
-                },
+                  "url": "writing/dl-tuning-playbook/pages/the-tuning-loop.html",
+                  "summary": "The Playbook's four-step loop, and how to make a comparison between two settings fair."
+                }
+              ]
+            },
+            {
+              "num": "Before the loop",
+              "title": "Setting up",
+              "description": "The choices you make once, before any tuning.",
+              "parts": [
                 {
                   "num": 2,
                   "title": "Starting a new project",
-                  "url": "writing/dl-tuning-playbook/pages/02-starting-a-project.html",
-                  "summary": "Why you should start with a proven architecture, a popular optimizer, and a deliberately simple first configuration."
+                  "url": "writing/dl-tuning-playbook/pages/starting-a-project.html",
+                  "summary": "Picking a model, an optimizer and a first configuration, and checking that everything works before you start tuning."
                 },
                 {
                   "num": 3,
                   "title": "Choosing the batch size",
-                  "url": "writing/dl-tuning-playbook/pages/03-batch-size.html",
-                  "summary": "How batch size controls training speed and cost, and how hardware limits and gradient noise bound the useful range."
+                  "url": "writing/dl-tuning-playbook/pages/batch-size.html",
+                  "summary": "Why the batch size mostly sets how fast you train, and how to find the fastest one your hardware can use."
+                },
+                {
+                  "num": 4,
+                  "title": "How long to train",
+                  "url": "writing/dl-tuning-playbook/pages/how-long-to-train.html",
+                  "summary": "Choosing a number of training steps and a learning-rate schedule, with and without a limit on compute."
                 }
               ]
             },
             {
-              "num": "Act II",
-              "title": "Running, reading, and deciding",
-              "description": "How to place the trials in a round of experiments, check what comes back, and decide what to keep.",
+              "num": "Around the loop",
+              "title": "Tuning in rounds",
+              "description": "Designing a study, reading it, fixing it when something goes wrong, and deciding what to keep.",
               "parts": [
                 {
-                  "num": 4,
-                  "title": "Where to put your trials, and how many to run",
-                  "url": "writing/dl-tuning-playbook/pages/04-searching-the-space.html",
-                  "summary": "Grid, random, and quasi-random search, when Bayesian optimization fits, and how many trials a study needs."
-                },
-                {
                   "num": 5,
-                  "title": "Reading the results of a tuning study",
-                  "url": "writing/dl-tuning-playbook/pages/05-reading-the-results.html",
-                  "summary": "Checking search-space boundaries and training curves before trusting the best trial, then comparing with isolation plots."
+                  "title": "Designing a tuning study",
+                  "url": "writing/dl-tuning-playbook/pages/designing-a-study.html",
+                  "summary": "Choosing the ranges, the search method and the number of trials for one round of tuning."
                 },
                 {
                   "num": 6,
+                  "title": "Reading the results of a tuning study",
+                  "url": "writing/dl-tuning-playbook/pages/reading-the-results.html",
+                  "summary": "What to check before you trust a study, and how to compare settings once you do."
+                },
+                {
+                  "num": 7,
+                  "title": "Finding and fixing training instabilities",
+                  "url": "writing/dl-tuning-playbook/pages/training-instabilities.html",
+                  "summary": "How to tell when unstable training is holding you back, and how warmup and gradient clipping help."
+                },
+                {
+                  "num": 8,
                   "title": "Deciding whether to adopt a change",
-                  "url": "writing/dl-tuning-playbook/pages/06-adopting-a-change.html",
-                  "summary": "Seed-to-seed variation, re-running the best trial, and weighing a gain against the complexity it adds."
+                  "url": "writing/dl-tuning-playbook/pages/adopting-a-change.html",
+                  "summary": "Working out whether a gain is bigger than the noise, and whether it's worth the extra complexity."
                 }
               ]
             },
             {
-              "num": "Act III",
-              "title": "Dynamics, stability, and engineering",
-              "description": "How long to train, how to keep training stable, and the pipeline every round depends on.",
+              "num": "After the loop",
+              "title": "Finishing",
+              "description": "Turning what you learned into one final model.",
               "parts": [
                 {
-                  "num": 7,
-                  "title": "How long to train",
-                  "url": "writing/dl-tuning-playbook/pages/07-training-horizon.html",
-                  "summary": "Setting the number of training steps, with and without a compute limit, and adjusting the learning-rate schedule to match."
-                },
-                {
-                  "num": 8,
-                  "title": "Finding and fixing training instabilities",
-                  "url": "writing/dl-tuning-playbook/pages/08-training-instabilities.html",
-                  "summary": "Recognizing an unstable run, and how learning-rate warmup and gradient clipping let you train stably at a larger learning rate."
-                },
-                {
                   "num": 9,
-                  "title": "Input pipelines, evaluation, checkpoints, and multi-host training",
-                  "url": "writing/dl-tuning-playbook/pages/09-pipeline-practice.html",
-                  "summary": "The engineering plumbing underneath every round: clearing input bottlenecks, evaluating and checkpointing reliably, tracking experiments, and handling batch normalization across hosts."
+                  "title": "Finishing a project",
+                  "url": "writing/dl-tuning-playbook/pages/finishing-up.html",
+                  "summary": "The final search, the long training runs, and using the test set once."
+                }
+              ]
+            },
+            {
+              "num": "Workshops",
+              "title": "Extra detail",
+              "description": "Two longer looks at topics that come up along the way.",
+              "parts": [
+                {
+                  "num": "A",
+                  "title": "What an optimizer step does",
+                  "url": "writing/dl-tuning-playbook/pages/optimizer-step.html",
+                  "summary": "What SGD, momentum and Adam each do with a gradient, and why their learning rates aren't interchangeable."
+                },
+                {
+                  "num": "B",
+                  "title": "Input pipelines, evaluation and checkpoints",
+                  "url": "writing/dl-tuning-playbook/pages/pipeline-practice.html",
+                  "summary": "Feeding the accelerator quickly enough, evaluating during training, and keeping the right checkpoints."
                 }
               ]
             }

@@ -328,7 +328,7 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                 if ck not in concepts:
                     errors.append(f"[{rel}] Unknown concept key data-concept='{ck}'")
             for m in re.finditer(
-                r'<a\b[^>]*\bdata-concept="[^"]+"[^>]*>\s*(Part\s+\d+)\s*</a>',
+                r'<a\b[^>]*\bdata-concept="[^"]+"[^>]*>\s*((?:Part|Workshop)(?:&nbsp;|\s)+(?:\d+|[A-Z]))\s*</a>',
                 dom_raw,
                 flags=re.IGNORECASE,
             ):
@@ -360,8 +360,8 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
             elif is_post:
                 if 'class="tldr"' not in raw:
                     errors.append(f"[{rel}] Missing top .tldr takeaway box")
-                if 'class="practice-list"' not in raw:
-                    errors.append(f"[{rel}] Missing .practice-list checklist")
+                if 'class="practice-list"' not in raw and 'class="worked-run"' not in raw:
+                    errors.append(f"[{rel}] Missing .practice-list checklist or .worked-run example")
                 if 'class="post-roadmap"' in raw:
                     errors.append(f"[{rel}] Legacy .post-roadmap still present")
                 if not fc and 'class="playbook-map"' not in raw:
@@ -375,6 +375,21 @@ def check_all(errors: list[str], warnings: list[str]) -> None:
                 if not fc and 'class="playbook-map"' not in raw:
                     errors.append(f"[{rel}] Missing .playbook-map flowchart")
                 _check_prose_rules(rel, raw, errors, warnings)
+
+        # "Part N" and "Workshop X" link labels must name the post they point to.
+        marks = {
+            Path(p["file"]).name: str(p.get("mark") or p.get("num"))
+            for p in manifest.get("pages", [])
+            if p.get("mark") or not p.get("unnumbered")
+        }
+        for hp, raw in page_texts.items():
+            for m in re.finditer(r'<a\b[^>]*href="([^"#?]+\.html)[^"]*"[^>]*>([\s\S]*?)</a>', raw):
+                want = marks.get(Path(m.group(1)).name)
+                for got in re.findall(r"\b(?:Part|Workshop)(?:&nbsp;|\s)([1-9]|[A-Z])\b", m.group(2)):
+                    if want and got != want:
+                        errors.append(
+                            f"[{hp.relative_to(REPO_ROOT)}] Link says {got} but {m.group(1)} is {want}"
+                        )
 
         # Internal link + #anchor target checks across all indexed writing pages
         for hp, raw in page_texts.items():

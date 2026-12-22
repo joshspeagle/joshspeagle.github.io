@@ -125,22 +125,28 @@
   fill: color-mix(in srgb, var(--data) 8%, var(--surface));
   stroke: color-mix(in srgb, var(--data) 28%, var(--border-2));
 }
+.pmap-territory.tone-plain .pmap-territory-bg { fill: color-mix(in srgb, var(--ink-3) 7%, var(--surface)); stroke: var(--border-2); }
+.pmap-territory.tone-loop .pmap-territory-bg {
+  fill: color-mix(in srgb, var(--reader) 9%, var(--surface));
+  stroke: color-mix(in srgb, var(--reader) 45%, var(--border-2));
+}
+.pmap-territory.tone-loop .pmap-territory-label { font-size: 15px; fill: var(--ink); }
 .pmap-territory.is-zone .pmap-territory-bg { stroke-width: 2; }
-.pmap-territory-label { font-size: 13px; font-weight: 700; fill: var(--ink-2); letter-spacing: 0.01em; }
+.pmap-territory-label { font-size: 15px; font-weight: 700; fill: var(--ink-2); letter-spacing: 0.01em; }
 .pmap-territory-posts { font-size: 12px; font-weight: 600; fill: var(--ink-3); }
 
 /* edges */
-.pmap-edge-line { fill: none; stroke: var(--axis); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.pmap-edge-line { fill: none; stroke: var(--ink-3); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
 .pmap-edge.is-bridge .pmap-edge-line { stroke: var(--ink-3); stroke-width: 1.85; }
 .pmap-edge.is-return .pmap-edge-line { stroke-dasharray: 5 4; stroke: var(--ink-3); }
-.pmap-edge.is-loop .pmap-edge-line { stroke-dasharray: 7 4; stroke: var(--ink-3); stroke-width: 1.85; }
-.pmap-arrowhead { fill: var(--axis); }
+.pmap-edge.is-loop .pmap-edge-line { stroke: color-mix(in srgb, var(--reader) 70%, var(--ink-3)); stroke-width: 4; }
+.pmap-arrowhead { fill: var(--ink-3); }
 .pmap-edge.is-bridge .pmap-arrowhead,
 .pmap-edge.is-return .pmap-arrowhead,
 .pmap-edge.is-loop .pmap-arrowhead { fill: var(--ink-3); }
 
 .pmap-edge-pill { fill: var(--surface); stroke: var(--border-2); stroke-width: 1; }
-.pmap-edge-label { font-size: 11px; font-weight: 700; fill: var(--ink-2); }
+.pmap-edge-label { font-size: 12px; font-weight: 700; fill: var(--ink-2); }
 
 .pmap-edge.is-trail .pmap-edge-line { stroke: color-mix(in srgb, var(--reader) 78%, var(--ink)); stroke-width: 2.5; stroke-dasharray: none; }
 .pmap-edge.is-trail .pmap-edge-pill { stroke: var(--reader); }
@@ -152,11 +158,33 @@
 .pmap-edge.is-on .pmap-edge-label { fill: var(--ink); }
 .pmap-arrowhead.is-on { fill: var(--reader); }
 
+.pmap-arrowhead.is-loop { fill: color-mix(in srgb, var(--reader) 70%, var(--ink-3)); }
+/* the marker that follows an arrow, and the fixes for a bottleneck */
+.pmap-traveller { fill: var(--reader); stroke: var(--surface); stroke-width: 2; }
+.pmap-node.is-fix .pmap-shape { stroke: var(--fourth); stroke-width: 1.75; }
+.pmap-key-icon.is-fix { border-color: var(--fourth); }
+
+/* the current question, above the map */
+.pmap-ask {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px;
+  min-height: 60px; padding: 8px 14px; margin-bottom: 10px;
+  background: var(--reader-wash); border: 1px solid var(--reader); border-radius: 8px;
+}
+.pmap .pmap-ask-text { margin: 0; font-family: var(--font-serif); font-size: 1.15rem; font-weight: 650; color: var(--ink); }
+.pmap-ask-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.pmap-ask-btn, .pmap-back-btn {
+  appearance: none; cursor: pointer; font: inherit; font-size: 0.95rem; font-weight: 600; min-height: 42px;
+  padding: 6px 18px; border-radius: 6px; border: 1px solid var(--reader); background: var(--surface); color: var(--ink);
+}
+.pmap-ask-btn:hover { background: var(--reader); color: var(--surface); }
+.pmap-back-btn { border-color: var(--border-2); color: var(--ink-2); font-weight: 500; }
+.pmap-ask-btn:focus-visible, .pmap-back-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 /* nodes */
 .pmap-node { cursor: pointer; outline: none; }
 .pmap-shape { fill: var(--surface); stroke: var(--border-2); stroke-width: 1.5; }
 .pmap-node.is-decision .pmap-shape { stroke: var(--ink-3); stroke-width: 1.75; }
-.pmap-node-label { font-size: 12.5px; font-weight: 580; fill: var(--ink); pointer-events: none; }
+.pmap-node-label { font-size: 14px; font-weight: 580; fill: var(--ink); pointer-events: none; }
 .pmap-node.is-decision .pmap-node-label { font-weight: 660; }
 .pmap-ring { fill: none; stroke: none; stroke-width: 2.5; transform-box: fill-box; transform-origin: center; transform: scale(1.06, 1.15); }
 
@@ -164,7 +192,7 @@
 .pmap-start-text { font-size: 8.5px; font-weight: 800; letter-spacing: 0.06em; fill: var(--surface); pointer-events: none; }
 
 .pmap-badge { fill: var(--surface); stroke: var(--ink-3); stroke-width: 1.4; }
-.pmap-badge-text { font-size: 10.5px; font-weight: 700; fill: var(--ink-2); pointer-events: none; }
+.pmap-badge-text { font-size: 11.5px; font-weight: 700; fill: var(--ink-2); pointer-events: none; }
 
 .pmap-node.is-visited .pmap-shape {
   stroke: var(--reader); stroke-width: 2;
@@ -260,3 +288,6 @@
   .pmap-list { display: none !important; }
   .pmap-desk { display: block !important; }
 }
+
+/* Maps mark the path you are on in the model blue, so it stands apart from the neutral steps. */
+.playbook-map, .flowchart-page { --reader: var(--model); --reader-wash: var(--model-tint); }

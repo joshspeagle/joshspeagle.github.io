@@ -1,0 +1,55 @@
+/* finishing-up.css: page styles for Part 9 (Finishing a project). */
+
+/* ---------- sketches drawn as inline SVG ---------- */
+.fin-sketch { display: flex; justify-content: center; }
+.fin-sketch svg { display: block; width: 100%; height: auto; overflow: visible; }
+.fin-sketch text { font-family: var(--font); font-size: 14px; fill: var(--ink-2); }
+.fin-sketch .ax { fill: none; stroke: var(--axis); stroke-width: 1.2; }
+.fin-sketch .pt { fill: var(--context); }
+.fin-sketch .good { fill: var(--model); }
+.fin-sketch .bad { fill: none; stroke: var(--data); stroke-width: 2.2; stroke-linecap: round; }
+.fin-sketch .box { fill: none; stroke: var(--context); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.fin-sketch .new { fill: var(--model-tint); stroke: var(--model); stroke-width: 2.5; }
+.fin-sketch .short { fill: none; stroke: var(--context); stroke-width: 3; stroke-linejoin: round; }
+.fin-sketch .long { fill: none; stroke: var(--model); stroke-width: 3; stroke-linejoin: round; }
+.fin-sketch .tail { fill: none; stroke: var(--third); stroke-width: 3; }
+.fin-sketch .t-new { fill: var(--model-label); font-weight: 600; }
+.fin-sketch .t-bad { fill: var(--data-label); font-weight: 600; }
+.fin-sketch .t-tail { fill: var(--third-label); font-weight: 600; }
+#fig-space .fin-sketch svg { max-width: 430px; }
+#fig-extend .fin-wide { max-width: 640px; }
+#fig-extend .fin-narrow { display: none; }
+
+/* ---------- how likely each choice is to carry over ---------- */
+.fin-ladder { list-style: none; margin: 1.3rem 0 1.5rem; padding: 0; }
+.fin-ladder > li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 2px 20px; padding: 10px 0; border-top: 1px solid var(--grid); }
+.fin-ladder > li:last-child { border-bottom: 1px solid var(--grid); }
+.fin-ladder strong { color: var(--ink); }
+
+/* ---------- the horizon toy ---------- */
+.fin-stage svg { display: block; overflow: visible; }
+.fin-stage text { font-family: inherit; font-size: 14px; fill: var(--ink-2); }
+.fin-stage .fin-head { font-weight: 600; fill: var(--ink); }
+.fin-grid { stroke: var(--ink-3); opacity: 0.25; }
+.fin-axis { stroke: var(--axis); }
+.fin-now { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.fin-plan, .fin-next { fill: none; stroke-width: 3; stroke-linejoin: round; }
+.fin-plan { stroke: var(--model); }
+.fin-next { stroke: var(--third); }
+.fin-plan.is-rest, .fin-next.is-rest { stroke-width: 1.5; opacity: 0.4; }
+.fin-plan-dot { fill: var(--model); }
+.fin-next-dot { fill: var(--third); }
+.fin-stage .fin-plan-text { fill: var(--model-label); font-weight: 600; }
+.fin-stage .fin-next-text { fill: var(--third-label); font-weight: 600; }
+.fin-stage .fin-plan-text, .fin-stage .fin-next-text { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.fin-says { min-height: 1.6em; }
+.fin-controls .player { display: flex; gap: 14px; align-items: center; }
+.fin-controls .player-btn { min-width: 104px; }
+.fin-controls .player-range { flex: 1; min-width: 0; height: 40px; accent-color: var(--reader); }
+
+@media (max-width: 639px) {
+  .fin-says { min-height: 4.7em; }
+  .fin-ladder > li { grid-template-columns: minmax(0, 1fr); }
+  #fig-extend .fin-wide { display: none; }
+  #fig-extend .fin-narrow { display: block; }
+}

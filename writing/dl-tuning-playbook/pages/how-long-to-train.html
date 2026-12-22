@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>How long to train · Notes on the Deep Learning Tuning Playbook</title>
+  <meta name="description" content="How to choose the number of training steps for a tuning study: whether compute is the limit, a first value from a learning-rate sweep, where the best checkpoints fall, learning-rate schedules, and picking a shorter length for exploring.">
+  <link rel="icon" type="image/svg+xml" href="../../../favicon.svg">
+  <script data-theme-boot>(function(){try{var t=localStorage.getItem('preferred-theme')||'dark';document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
+  <link rel="stylesheet" href="../../../assets/css/fonts.css">
+  <link rel="stylesheet" href="../../../assets/css/tokens.css">
+  <link rel="stylesheet" href="../../../assets/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../../assets/blog/css/editorial.css">
+  <link rel="stylesheet" href="../css/pages/how-long-to-train.css">
+</head>
+<body data-page="pages/how-long-to-train.html" data-root="../">
+  <header class="site-header"><a class="skip" href="#content">Skip to content</a><div class="header-brand-group"><a class="brand-crumb brand-home" href="../../../index.html">Josh Speagle</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand-crumb brand-writing" href="../../../writing.html">Writing</a><span class="brand-sep" aria-hidden="true">/</span><a class="brand" href="../index.html"><span class="brand-series">DL Tuning Playbook</span></a><span class="where">Part 4 of 9</span></div><nav aria-label="Series navigation" id="site-nav" class="site-nav"><a class="btn small" href="../index.html">Contents</a><a class="btn small" href="../pages/flowchart.html">Flowchart</a><a class="btn small" href="../pages/reference.html">Reference</a></nav></header>
+
+  <main id="content" class="page">
+    <header class="post-header">
+      <div class="post-kicker">Part 4 of 9 &middot; Before the loop</div>
+      <h1>How long to train</h1>
+      <div class="post-meta">
+        <span>Josh Speagle</span>
+        <span class="sep"></span>
+        <span>Written with Claude &amp; Gemini</span>
+        <span class="sep"></span>
+        <span>Updated December 22, 2026</span>
+        <span class="sep"></span>
+        <span><a href="https://github.com/google-research/tuning_playbook#determining-the-number-of-steps-for-each-training-run" target="_blank" rel="noopener">Playbook &middot; Number of training steps ↗</a></span>
+      </div>
+    </header>
+
+    <p class="series-note">Part of a series of notes on Google Research's <a href="../index.html">Deep Learning Tuning Playbook</a>. Read <a href="../index.html#about">why I wrote these notes</a>.</p>
+
+    <nav class="map-strip" aria-label="Position on the tuning flowchart">
+      <span class="map-strip-label">On the flowchart</span>
+      <span class="map-strip-steps">
+        <a class="map-strip-step" href="flowchart.html?step=d_compute&amp;post=4">Compute-bound?</a>
+        <a class="map-strip-step" href="flowchart.html?step=h_notbound&amp;post=4">Fixed vs. short rounds</a>
+      </span>
+      <a class="map-strip-all" href="flowchart.html?post=4">Open full flowchart →</a>
+    </nav>
+
+    <aside class="tldr" aria-label="TL;DR">
+      <p><span class="tldr-label">TL;DR</span> Give every trial in a study the same number of steps, and make sure it's enough for the slower ones to finish if you can afford it. If you can't, explore with shorter runs that are just long enough to tell your options apart.</p>
+    </aside>
+
+    <p class="lede">
+      Before you can launch a tuning study, you have to decide how long each trial should train. If the runs are too short, good settings can look bad because they never got the chance to finish. If they're too long, you spend most of your compute watching flat curves, and you end up trying fewer things. The right number depends on your model and data, but there are some simple ways to get a reasonable first value and then improve it as results come in.
+    </p>
+
+    <article class="post-body">
+
+      <section class="prose" id="regimes">
+        <h2>Is compute what's limiting you?</h2>
+
+        <p>Suppose you take your current setup and train it for twice as long. If the validation loss keeps getting better the whole way, then the only thing stopping you from having a better model is how long you're willing to wait. The Playbook calls this kind of training <dfn data-concept="compute-bound">compute-bound</dfn>. If the loss levels off well before the end, or gets worse again as the model starts to overfit, then more steps won't help much and training is not compute-bound. <a href="#fig-regimes" class="figref">Figure 1</a> shows what the two cases look like.</p>
+      </section>
+
+      <figure class="schematic" id="fig-regimes" role="group" aria-labelledby="fig-regimes-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 1</span>
+          <span class="fig-title" id="fig-regimes-title">Two ways a run can end</span>
+          <span class="chip">Schematic</span>
+        </figcaption>
+        <div class="hl-stage"></div>
+        <noscript class="fig-nojs"><p>Two sketches of loss against step. In the first, validation loss reaches its lowest value about halfway through and then rises slowly. In the second, it is still falling when the run ends.</p></noscript>
+        <p class="fig-caption">Sketches of the training loss (grey) and validation loss (blue) over one run. On the left, we could stop at the best checkpoint and lose nothing. On the right, the best checkpoint is the last one, and the dotted line shows where the loss would probably have gone with more time.</p>
+      </figure>
+
+      <section class="prose" id="regimes-more">
+        <p>You can usually tell which case you're in from runs you already have. Look at the last part of the validation curve and ask whether it's still going down. If you're not sure, train one run for longer than you normally would and see what happens.</p>
+
+        <p>The answer changes what a faster pipeline is worth to you. When you're limited by compute, making each step faster lets you fit in more steps, so speeding up training is a way of improving the model. When you aren't, a faster pipeline gets you to the same loss sooner. That's still useful, because you can run more experiments, but it won't make the final model better by itself. The Playbook also points out that even when compute is the limit, training for longer isn't the only way to improve.</p>
+
+        <p>I'll start with the case where you can afford to train until the score stops improving, since it's simpler. Most of it carries over to the <a href="#rounds">compute-limited case</a>, which comes at the end.</p>
+      </section>
+
+      <section class="prose" id="not-bound">
+        <h2>Why every trial gets the same number of steps</h2>
+
+        <p>It can be tempting to treat the training length as one more hyperparameter and let the search pick it. The Playbook is firm that you shouldn't:</p>
+
+        <blockquote class="playbook">
+          <span class="who">The Playbook <a href="https://github.com/google-research/tuning_playbook#deciding-how-long-to-train-when-training-is-not-compute-bound" target="_blank" rel="noopener">on training that is not compute-bound ↗</a></span>
+          <p>Never tune the <code>max_train_steps</code> number in a study. Pick a value and use it for all trials.</p>
+        </blockquote>
+
+        <p>Here <dfn data-concept="max-train-steps"><code>max_train_steps</code></dfn> is the number of steps each trial trains for, which we'll write as $S_{\max}$. The Playbook doesn't explain the rule, but I can see two good reasons for it. The first is that if you save checkpoints along the way, there isn't much to tune. A long run already contains all the shorter ones, so you can train once and go back to pick the <a href="starting-a-project.html#trial-result">best checkpoint</a> afterwards.</p>
+
+        <p>The second reason has to do with the learning rate. Most training runs lower the learning rate as they go, and they usually do it based on how much of the run is left. We can write this as</p>
+        $$\eta_t = \eta \; s\!\left(\frac{t}{S_{\max}}\right),$$
+        <p>where $\eta$ is the base learning rate, $t$ is the current step, and $s$ is a function that goes from 1 at the start of the run to 0 at the end. In other words, the learning rate at any given step depends on how long the run is going to be. If two trials have the same base learning rate but different lengths, they are trained with different learning rates from the second step onward (we'll look at these schedules <a href="#schedules">below</a>), as in <a href="#fig-same-length" class="figref">Figure 2</a>. When one of them does better, we can't tell whether it was because of the setting we were trying to test or because of the length.</p>
+
+        <figure class="schematic l-text" id="fig-same-length" role="group" aria-labelledby="fig-same-length-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 2</span>
+            <span class="fig-title" id="fig-same-length-title">Changing the length changes the learning rate too</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="hl-stage"></div>
+          <noscript class="fig-nojs"><p>Two straight-line decays start at the same base rate. After 5,000 steps, the 10,000-step trial is at half of the base rate and the 20,000-step trial is at three quarters of it.</p></noscript>
+          <p class="fig-caption">Two trials with the same base learning rate, each decaying in a straight line to zero. After 5,000 steps, one is at half of the base rate and the other is still at three quarters of it.</p>
+        </figure>
+
+        <p>So we pick one value and use it for the whole study. If you don't know what it should be, the Playbook recommends erring on the side of training longer. As long as you save checkpoints often and pick the best one afterwards, a longer run shouldn't do worse, and the main cost is some wasted compute.<span class="sidenote">This is exactly true with a constant learning rate, where a longer run starts out identical to the shorter one. With a decay schedule the two are different runs, so I'd treat it as a good rule of thumb.</span> A run that's too short is worse, because you never find out what you missed.</p>
+      </section>
+
+      <section class="prose" id="sweep">
+        <h2>Getting a first value</h2>
+
+        <p>If you've trained something similar before, the easiest thing is to start from the number of steps it needed and round up. If you're starting from nothing, the Playbook has a <a href="https://github.com/google-research/tuning_playbook#algorithm-for-picking-an-initial-candidate-for-max_train_steps-using-a-learning-rate-sweep" target="_blank" rel="noopener">recipe ↗</a> based on how long it takes to fit the training set. It assumes that your model can fit the training data almost perfectly with a constant learning rate, and it goes like this:</p>
+        <ol>
+          <li><strong>Find any setup that fits the training set.</strong> It doesn't have to be a good one. The number of steps it was given, $N$, is our upper limit.</li>
+          <li><strong>Sweep the learning rate.</strong> Train at several constant learning rates for $N$ steps each, with data augmentation and regularization turned off.</li>
+          <li><strong>Use the fastest one.</strong> The number of steps that the fastest trial needed to fit the training set is our first guess for <code>max_train_steps</code>.</li>
+        </ol>
+
+        <p>"Fitting" the training set is meant loosely here. With a cross-entropy loss, the training loss can keep creeping down forever as the model gets more and more confident, so the Playbook suggests that you could call it done around the point where every training example is classified correctly. Augmentation and regularization are presumably off because they both make the training set harder to memorize, which would muddy the measurement.</p>
+
+        <p>It's easy to get the range of learning rates wrong. Low learning rates are slow, so if every rate you try is too low, you'll conclude that your model needs far more steps than it really does. <a href="#fig-sweep" class="figref">Figure 3</a> shows this happening in a small simulated problem. The first sweep looks reasonable and says we need about 45,200 steps, but the fastest trial is also the one with the highest learning rate, so we don't know whether an even higher one would have been faster. If you move the sweep up until the fastest trial is in the middle of the range, the answer drops to somewhere between 11,700 and 15,000, depending on where the trials land.</p>
+      </section>
+
+      <figure class="fig is-live" id="fig-sweep" role="group" aria-labelledby="fig-sweep-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 3</span>
+          <span class="fig-title" id="fig-sweep-title">A sweep that stops too low overestimates the steps</span>
+          <span class="chip toy">Interactive toy</span>
+        </figcaption>
+        <div class="hl-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+        <noscript class="fig-nojs"><p>Steps needed to fit the training set fall as the learning rate goes up. The first sweep stops at a learning rate of 0.0281, which needs 45,200 steps. The second sweep finds 0.158, which needs 11,700 steps.</p></noscript>
+        <p class="fig-caption">Steps needed to fit the training set at each learning rate. The shaded area is the range that the sweep covers, and filled circles are the rates it tries. Open circles never got there. Move the slider or drag the shaded area to try a different range.</p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>The curve is computed in your browser from the expected training loss of gradient descent with noisy gradients on a quadratic with several directions of different curvature. A run "fits" when its loss drops below $10^{-3}$, which is a threshold we picked for this figure. The highest rates never fit because their loss levels off above that threshold. The step counts only describe this toy and say nothing about how many steps a real network needs.</p>
+        </details>
+      </figure>
+
+      <section class="prose" id="sweep-after">
+        <p>So before trusting the number, check that the fastest learning rate has slower ones on both sides of it. If it's at the edge, extend the sweep and look again. The same check comes up whenever we read the results of a study, and we'll come back to it in <a href="reading-the-results.html">Part&nbsp;6</a>.</p>
+
+        <p>I'd also treat the result as a low estimate, because the runs in your study will probably use augmentation or regularization, and those tend to need more steps. It's only a starting point, and once we have a real study to look at we can do better.</p>
+      </section>
+
+      <section class="prose" id="refine">
+        <h2>Looking at where the best checkpoints fall</h2>
+
+        <p>Once a study has finished, every trial has a best checkpoint, and the step where it happened tells us whether the runs were a sensible length. If $t_i^\star$ is the step of the best checkpoint in trial $i$, we can write it as a fraction of the run,</p>
+        $$\rho_i = \frac{t_i^\star}{S_{\max}}.$$
+        <p>For example, $\rho_i = 0.1$ means that the trial was at its best a tenth of the way through and spent the remaining 90% not improving. The Playbook gives two rules of thumb for reading these:</p>
+        <ul>
+          <li><strong>If the best step is always in the first 10%</strong>, the runs are way too long.</li>
+          <li><strong>If the best step is consistently in the last 25%</strong>, it might help to train for longer and re-tune the decay schedule.</li>
+        </ul>
+        <p><a href="#fig-best-steps" class="figref">Figure 4</a> takes one simulated study with 12 trials and shows where the best checkpoints would be for any length of training that we pick. At 2,200 steps they're all near the end, and at 150,000 they're all in the first tenth.</p>
+      </section>
+
+      <figure class="fig is-live" id="fig-best-steps" role="group" aria-labelledby="fig-best-steps-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 4</span>
+          <span class="fig-title" id="fig-best-steps-title">The same 12 trials, stopped earlier or later</span>
+          <span class="chip toy">Interactive toy</span>
+        </figcaption>
+        <div class="hl-stage"></div>
+          <p class="fig-says" aria-live="polite"></p>
+          <div class="fig-knobs"></div>
+        <noscript class="fig-nojs"><p>With 2,200 steps, all 12 best checkpoints are in the last quarter of the run. With 20,000 steps they are spread from 9% to 71% of the run. With 150,000 steps they are all in the first tenth.</p></noscript>
+        <p class="fig-caption">Each dot is the best checkpoint of one trial, placed by how far through the run it happened. The shaded areas are the first 10% and the last 25%. Move the slider to change how long every trial trains.</p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>Each trial is a made-up validation curve that falls at its own speed, flattens out, and then slowly rises, with some noise added. The curves never change, and the slider only moves the point where we stop. This matches training with a constant learning rate, where stopping early doesn't change what came before. The random seed (52) is a typical one out of 300.</p>
+        </details>
+      </figure>
+
+      <section class="prose" id="refine-more">
+        <p>The first rule is stronger than the second. If every trial peaks in the first tenth of training, we know we wasted most of our compute, and we can use a much smaller number next time. A late peak is harder to read, because lowering the learning rate toward the end of a run tends to push the best step toward the end even when the length was fine. We'll see why <a href="#fig-settle">below</a>. If your best checkpoints are all late, a good way to check is to train the best trial or two for longer and see whether the score actually improves.</p>
+
+        <p>If neither rule applies, I'd leave the number alone. It's tempting to trim the runs down to just past the last best checkpoint, but the settings you try next might be slower than the ones you've tried so far, and a bit of room at the end doesn't cost much.</p>
+
+        <h3 id="revisit">When to change it again</h3>
+        <p>The number you settle on goes with everything else about your setup, so it's worth checking again after a big change to the model or the data. In particular, anything that makes the gradients noisier from step to step usually slows training down, which means you may need more steps. The Playbook lists three common examples: using a smaller batch size (<a href="batch-size.html">Part&nbsp;3</a>), adding data augmentation, and adding some kinds of regularization, such as dropout. It can go the other way too, and a better optimizer or a better learning-rate schedule may let you get away with fewer steps.</p>
+
+        <p>You don't need to redo the sweep each time. Plotting the best steps after every study takes a minute, and it will tell you if the number has stopped making sense.</p>
+      </section>
+
+      <section class="prose" id="schedules">
+        <h2 id="schedule">Learning-rate schedules</h2>
+
+        <p>The Playbook suggests starting a project with a constant learning rate, because it's one less thing to worry about, and adding a schedule once the basic setup works. By the time you're trying to get the best model you can, though, you'll almost certainly want to lower the learning rate over the course of training. To see why, it helps to think about what happens near the end of a run.</p>
+
+        <p>Each training step uses the gradient from a small batch of data, which points roughly in the right direction but is always a bit off. Early in training this doesn't matter much, since we're far from the bottom and almost any downhill step helps. Once we get close, the errors start to matter. Each step knocks the weights around by an amount that depends on the learning rate, so they end up wandering around the lowest point without ever settling into it. If we lower the learning rate, the knocks get smaller and the weights can get closer. <a href="#fig-settle" class="figref">Figure 5</a> shows two runs that are identical until one of them starts to do this.</p>
+      </section>
+
+      <figure class="fig l-wide is-live" id="fig-settle" role="group" aria-labelledby="fig-settle-title">
+        <figcaption class="fig-head">
+          <span class="fig-num">Figure 5</span>
+          <span class="fig-title" id="fig-settle-title">Lowering the learning rate lets the loss settle</span>
+          <span class="chip toy">Live simulation</span>
+        </figcaption>
+        <div class="settle-stage"></div>
+        <p class="settle-says" aria-live="polite"></p>
+        <div class="player"></div>
+        <noscript class="fig-nojs"><p>Two runs with noisy gradients reach the bottom of a bowl and wander around it. One keeps its learning rate, and its average loss stays level. The other lowers it to zero, and its average loss ends up about 4 times lower.</p></noscript>
+        <p class="fig-caption">Gradient descent with noisy gradients, computed in your browser. The rings show the loss from above, with the lowest point in the center. The balls and the solid loss curves are the same two runs, and the faint curves are the averages over many such runs. Both runs get exactly the same noise, so the learning rate is the only difference between them.</p>
+        <details class="fig-model"><summary>How this toy works</summary>
+          <p>The loss is $\tfrac{1}{2}(x^2 + y^2)$, and every gradient has random noise added to it (variance 16 in each direction, seed 1). The learning rate is 0.1. The blue run holds it for 70 steps and then lowers it in a straight line to zero at step 190. The solid curves are the losses of the two runs on the map, and the faint ones behind them are the exact averages over all possible noise. "New noise" draws another pair of runs.</p>
+        </details>
+      </figure>
+
+      <section class="prose" id="schedules-more">
+        <p>You might wonder why we don't just use the low learning rate from the start. The problem is that small steps take a long time to get anywhere, so the run would spend most of its time on the way down. A schedule lets us cover ground quickly while we're far away and then be careful once we're close. It's also the reason why best checkpoints tend to come late in runs with a schedule, since the loss is often still dropping as the learning rate reaches zero.</p>
+
+        <details class="math-aside"><summary>How the leftover loss depends on the learning rate</summary>
+          <p>Take a single weight $\theta$ with loss $\tfrac{1}{2}\mu\theta^2$, where $\mu$ is the curvature, and suppose that each gradient has independent noise with variance $\sigma^2$. One step gives</p>
+          <p>$$\theta_{t+1} = (1 - \eta\mu)\,\theta_t - \eta\,\varepsilon_t, \qquad \mathbb{E}\!\left[\theta_{t+1}^2\right] = (1 - \eta\mu)^2\,\mathbb{E}\!\left[\theta_t^2\right] + \eta^2\sigma^2 .$$</p>
+          <p>With a constant learning rate, the average stops changing when both sides are equal, which leaves a loss of</p>
+          <p>$$\tfrac{1}{2}\mu\,\mathbb{E}\!\left[\theta^2\right] = \frac{\eta\,\sigma^2}{2\,(2 - \eta\mu)} \approx \frac{\eta\,\sigma^2}{4} \quad \text{when } \eta\mu \text{ is small}.$$</p>
+          <p>The loss we get stuck at is proportional to the learning rate, so halving the learning rate roughly halves it. Getting there takes about $1/(\eta\mu)$ steps, which is why a small learning rate is slow.</p>
+        </details>
+
+        <h3>Which one to use</h3>
+        <p>There are many ways to get from a high learning rate to a low one, and four common ones are shown in <a href="#fig-schedule-families" class="figref">Figure 6</a>. The Playbook says that nobody really knows which is best. Its authors are confident that you should use something other than a constant learning rate and that it's worth tuning, and they default to either linear or cosine decay <cite data-ref="loshchilov2016"><span class="cit-num"><a href="#ref-loshchilov2016">[3]</a></span></cite>, while noting that plenty of others are probably good too.</p>
+
+        <figure class="schematic l-text" id="fig-schedule-families" role="group" aria-labelledby="fig-schedule-families-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 6</span>
+            <span class="fig-title" id="fig-schedule-families-title">Four common learning-rate schedules</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="hl-stage"></div>
+          <noscript class="fig-nojs"><p>Linear and cosine decay both reach zero at the last step, with cosine staying higher in the first half and lower in the second. Inverse square root drops quickly and then levels off. Constant doesn't change.</p></noscript>
+          <p class="fig-caption">All four start from the same base learning rate $\eta$. Linear and cosine decay are set up to reach zero at the last step, so they need to know how long the run will be. Inverse square root only depends on the current step.</p>
+        </figure>
+
+        <p>I'd pick linear or cosine and spend my effort on the base learning rate. Many people also add a short ramp at the very beginning, called warmup, which is there to stop training from blowing up early on and is covered in <a href="training-instabilities.html">Part&nbsp;7</a>.</p>
+
+        <p>How careful you need to be depends on how many steps you have. The Playbook notes that a generous number of steps makes schedules easier to tune, while a very tight one might need the schedule to be just right before you get a good result. If you can afford the extra steps, they'll save you some work here.</p>
+
+        <h3>Schedules from other papers</h3>
+        <p>You'll sometimes see papers with complicated schedules, where the learning rate drops by odd amounts at odd times. According to the Playbook, these often come from someone watching the validation score, lowering the learning rate by hand whenever progress stalled, and repeating until the deadline. It advises against copying the result, because the best times to drop depend on all of the other settings in that project. If you can find out what rule the authors were following, it's better to copy the rule. The Playbook is also fine with schedules that react to the validation score as long as they're fully automated, but it recommends against adjusting them by hand because nobody else can reproduce what you did.</p>
+
+        <p>There are also approaches that try to avoid fixing the length in advance. Schedule-Free optimization <cite data-ref="defazio2024"><span class="cit-num"><a href="#ref-defazio2024">[1]</a></span></cite> averages the weights over training as an alternative to lowering the learning rate, although it still needs its own learning rate to be tuned. Another option, which the Playbook touches on in its advice for longer runs, is to hold the learning rate constant for most of the run and decay it over a short stretch at the end, which makes it easier to extend a run later. We'll look at that one in <a href="finishing-up.html#extend">Part&nbsp;9</a>.</p>
+      </section>
+
+      <section class="prose" id="bound">
+        <h2 id="rounds">If you're limited by compute</h2>
+
+        <p>Now suppose the loss is still going down when you run out of time. The longest run you can afford will probably give you the best model, so it might seem like every trial should be that long. The Playbook's answer is "not necessarily", because the same compute could pay for many shorter runs (<a href="#fig-same-compute" class="figref">Figure 7</a>), and while you're still working out which settings matter, trying more of them is often worth more than training each one to the end.</p>
+
+        <figure class="schematic l-text" id="fig-same-compute" role="group" aria-labelledby="fig-same-compute-title">
+          <figcaption class="fig-head">
+            <span class="fig-num">Figure 7</span>
+            <span class="fig-title" id="fig-same-compute-title">Three ways to spend the same compute</span>
+            <span class="chip">Schematic</span>
+          </figcaption>
+          <div class="hl-stage"></div>
+          <noscript class="fig-nojs"><p>The compute for one run at full length also pays for 5 runs at a fifth of the length or 10 runs at a tenth of it.</p></noscript>
+          <p class="fig-caption">Each block is one training run, and every row uses the same total number of steps.</p>
+        </figure>
+
+        <p>The Playbook therefore recommends <dfn data-concept="rounds-increasing">tuning with runs of increasing length</dfn>. You explore with shorter runs until you've found settings that work well, and then use the longer runs for the few candidates you'd actually want to keep. It calls these "Round 1" and "Round 2". Since we've been using "round" for one pass through the <a href="the-tuning-loop.html">tuning loop</a>, I'll just say shorter runs and longer runs. You can do several passes of the loop with shorter runs before ever launching a longer one.</p>
+
+        <h3 id="shorter-length">Choosing the shorter length</h3>
+        <p>The shorter runs don't need to give you a good model. They only need to be long enough that the settings that look better in them are also better later on. The Playbook thinks many questions can probably be answered at around 10% of the full length, which makes it a natural place to start, but it also warns that what you learn there may not hold at 20%, let alone at 100%.</p>
+
+        <p>The Playbook doesn't say how to check this, so here's what I'd do. After your first study with shorter runs, take the best four to six trials and rerun them at two or three times the length. If they mostly stay in the same order, the shorter runs are long enough. If the order gets shuffled, make the shorter runs longer before you trust anything else they tell you. This costs a few extra runs, which isn't much compared to a whole study that points you in the wrong direction.</p>
+
+        <p>Everything about fixed lengths still applies here. All of the shorter runs should have the same number of steps. I'd also give each one a complete schedule of its own that finishes when the run does. If you stop a long schedule partway through, the learning rate is still high and the loss hasn't had a chance to settle, so you'd be comparing runs that aren't finished.</p>
+
+        <p>Some conclusions carry over to longer runs better than others, and the learning-rate schedule is one of the least reliable. We'll leave that for <a href="finishing-up.html#transfer">Part&nbsp;9</a>, along with how to set up the longer runs once you have something worth training.</p>
+      </section>
+
+      <section class="prose in-practice" id="in-practice">
+        <h2>Working through an example</h2>
+        <p>Let's say we're training an image classifier on a small dataset, and we'd like to know how many steps to give each trial in our first real study. The numbers are only for illustration.</p>
+
+        <ol class="worked-run">
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Validation loss against step. It falls and then stays flat for the second half of the run."><path class="ax" d="M8 8V112H228"/><path class="ln" d="M8.0 24.0 L13.4 32.6 L18.7 40.1 L24.1 46.5 L29.4 52.0 L34.8 56.7 L40.1 60.8 L45.4 64.3 L50.8 67.3 L56.1 69.9 L61.5 72.2 L66.8 74.1 L72.2 75.8 L77.5 77.2 L82.9 78.4 L88.2 79.5 L93.6 80.4 L99.0 81.2 L104.3 81.8 L109.6 82.4 L115.0 82.9 L120.4 83.3 L125.7 83.7 L131.1 84.0 L136.4 84.3 L141.8 84.5 L147.1 84.7 L152.5 84.9 L157.8 85.1 L163.2 85.2 L168.5 85.3 L173.8 85.4 L179.2 85.5 L184.5 85.6 L189.9 85.6 L195.2 85.7 L200.6 85.7 L206.0 85.8 L211.3 85.8 L216.7 85.8 L222.0 85.8"/><text class="t-ln" x="222" y="76" text-anchor="end">flat after 15,000</text><text x="118" y="129" text-anchor="middle">30,000 steps</text></svg><h3>Can we afford to train until it stops improving?</h3>
+            <p>Our first working model trained for 30,000 steps in about 40 minutes, and its validation loss was flat for the second half. We could easily train for longer than that, so <a href="#regimes">compute isn't what's limiting us</a>. We need a number that's comfortably long enough without being silly.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Steps to fit the training set against learning rate. The lowest point has slower learning rates on both sides."><path class="ax" d="M8 8V112H228"/><path class="ln" d="M30 30 L62 49 L94 68 L126 86 L158 96 L190 76"/><circle class="pt" cx="30" cy="30" r="4"/><circle class="pt" cx="62" cy="49" r="4"/><circle class="pt" cx="94" cy="68" r="4"/><circle class="pt" cx="126" cy="86" r="4"/><circle class="pt" cx="158" cy="96" r="4"/><circle class="pt" cx="190" cy="76" r="4"/><text class="t-ln" x="150" y="108" text-anchor="end">8,000 steps</text><text x="60" y="22">steps to fit</text><text x="118" y="129" text-anchor="middle">learning rate</text></svg><h3>What should we start with?</h3>
+            <p>That first model also fit the training set, so we <a href="#sweep">sweep the learning rate</a> for 30,000 steps with augmentation and dropout turned off. The fastest trial fits the training set in 8,000 steps, and there are slower ones on both sides of it. Our study will turn augmentation and dropout back on, which could slow things down by an amount we don't know, so we play it safe and give every trial 40,000 steps.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Best checkpoints of the trials along a 40,000-step run. They are all near the start."><path class="ax" d="M8 52H222"/><circle class="pt" cx="14.0" cy="44" r="4"/><circle class="pt" cx="15.5" cy="35" r="4"/><circle class="pt" cx="17.2" cy="26" r="4"/><circle class="pt" cx="18.7" cy="44" r="4"/><circle class="pt" cx="20.2" cy="35" r="4"/><circle class="pt" cx="21.7" cy="26" r="4"/><circle class="pt" cx="23.4" cy="44" r="4"/><circle class="pt" cx="25.1" cy="35" r="4"/><circle class="pt" cx="26.8" cy="26" r="4"/><text class="t-ln" x="40" y="30">all before step 3,600</text><text x="222" y="72" text-anchor="end">40,000</text><text x="8" y="72">0</text></svg><h3>Where do the best checkpoints fall?</h3>
+            <p>When the study is done, we <a href="#refine">plot the best step</a> of every trial. They all come before step 3,600, which is 9% of the run. After that, the training loss keeps going down while the validation loss creeps back up, so the model is overfitting and the other 36,000 steps did nothing for us.</p></li>
+          <li><svg viewBox="0 0 236 134" role="img" aria-label="Best checkpoints of the trials in the next study, spread through the first part of an 8,000-step run."><path class="ax" d="M8 52H222"/><circle class="pt" cx="42.2" cy="44" r="4"/><circle class="pt" cx="52.9" cy="35" r="4"/><circle class="pt" cx="63.6" cy="26" r="4"/><circle class="pt" cx="74.3" cy="44" r="4"/><circle class="pt" cx="85.0" cy="35" r="4"/><circle class="pt" cx="93.6" cy="26" r="4"/><circle class="pt" cx="104.3" cy="44" r="4"/><circle class="pt" cx="115.0" cy="35" r="4"/><circle class="pt" cx="125.7" cy="26" r="4"/><text class="t-ln" x="180" y="30" text-anchor="middle">spread out</text><text x="222" y="72" text-anchor="end">8,000</text><text x="8" y="72">0</text></svg><h3>What do we change?</h3>
+            <p>We give every trial in the next study 8,000 steps. That's still more than twice as long as the slowest trial needed, and we can now run five times as many trials with the same compute. The new best checkpoints are spread between 16% and 55% of the run, so we keep this number for now. If we add stronger regularization to deal with the overfitting, or a decay schedule, we'll <a href="#revisit">check again</a>.</p></li>
+        </ol>
+
+        <p>All of this assumed that we could afford to train until the loss stopped improving. If it had still been falling at the end of the longest run we could afford, we would have skipped the sweep, taken about a tenth of that length for our <a href="#shorter-length">shorter runs</a>, checked that the ordering held up in a few runs that were two or three times longer, and saved the full length for the end. We also could have seen the best checkpoints all come in the last quarter, and then the thing to do would be to train the best trial for longer and see whether it kept improving.</p>
+      </section>
+
+      <section class="prose" id="where">
+        <h2>Where this fits</h2>
+        <p>You need a number of steps before you can launch your first study, and you'll come back to it whenever the best checkpoints start to bunch up at either end.</p>
+        <div class="flowchart-card">
+          <div class="flowchart-card-body">
+            <strong>See Part 4 on the tuning process flowchart</strong>
+            Start from "Compute-bound?" and follow either branch.
+          </div>
+          <a class="flowchart-card-btn" href="flowchart.html?step=d_compute&amp;post=4">Open flowchart →</a>
+        </div>
+      </section>
+
+      <section class="refs" id="references">
+        <h2>References</h2>
+        <p class="refs-note">The Playbook is <cite data-ref="playbook">Godbole et al. (2023) <span class="cit-num"><a href="#ref-playbook">[2]</a></span></cite>.</p>
+        <ol id="reflist"><li id="ref-defazio2024">Aaron Defazio, Xingyu Alice Yang, Harsh Mehta, Konstantin Mishchenko, Ahmed Khaled, Ashok Cutkosky (2024). <a href="https://arxiv.org/abs/2405.15682" target="_blank" rel="noopener">The Road Less Scheduled</a>. arXiv:2405.15682 (NeurIPS 2024).</li><li id="ref-playbook">Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado (2023). <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook</a>. GitHub repository, Version 1.0 (commit 7554a51).</li><li id="ref-loshchilov2016">Ilya Loshchilov, Frank Hutter (2017). <a href="https://arxiv.org/abs/1608.03983" target="_blank" rel="noopener">SGDR: Stochastic Gradient Descent with Warm Restarts</a>. International Conference on Learning Representations (ICLR 2017).</li></ol>
+      </section>
+
+
+      <nav class="pager" aria-label="Post navigation"><a class="prev" href="../pages/batch-size.html"><small>&larr; Previous Post</small>Choosing the batch size</a><a class="next" href="../pages/designing-a-study.html"><small>Next Post &rarr;</small>Designing a tuning study</a></nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    By <a href="https://joshspeagle.com">Josh Speagle</a> &middot; <a href="https://joshspeagle.com/writing.html">Writing</a> &middot; Notes on the <a href="https://github.com/google-research/tuning_playbook" target="_blank" rel="noopener">Deep Learning Tuning Playbook ↗</a> by Godbole, Dahl, Gilmer, Shallue and Nado (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+  </footer>
+
+  <script src="../../../assets/vendor/katex/katex.min.js"></script>
+  <script src="../../../assets/vendor/katex/auto-render.min.js"></script>
+  <script src="../../../assets/blog/js/core/prng.js"></script>
+  <script src="../js/lib/curves.js"></script>
+  <script src="../js/lib/toyD.js"></script>
+  <script src="../js/lib/budget.js"></script>
+  <script src="../js/data/config.js"></script>
+  <script src="../js/refs.js"></script>
+  <script src="../js/concepts.js"></script>
+  <script src="../../../assets/blog/js/article.js"></script>
+  <script src="../../../assets/blog/js/core/player.js"></script>
+  <script src="../../../assets/blog/js/core/slider.js"></script>
+  <script src="../js/figures/how-long-to-train.js"></script>
+  <script src="../js/figures/how-long-to-train-settle.js"></script>
+</body>
+</html>

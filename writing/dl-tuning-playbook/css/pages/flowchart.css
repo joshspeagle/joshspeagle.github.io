@@ -1,7 +1,7 @@
 /* Dedicated full-page interactive flowchart (pages/flowchart.html). */
 
 main.page.flowchart-page {
-  max-width: 1200px;
+  max-width: 1400px;
 }
 
 .flowchart-page .post-header,
@@ -45,3 +45,6 @@ main.page.flowchart-page {
     font-size: 0.95rem;
   }
 }
+
+/* The map gets the full page; the text above it keeps a readable width. */
+main.page.flowchart-page > .flowchart-map-section { max-width: none; width: 100%; }

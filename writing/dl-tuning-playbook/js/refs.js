@@ -9,7 +9,7 @@
   var TP = global.TP = global.TP || {};
 
   TP.playbookUrl = TP.playbookUrl || 'https://github.com/google-research/tuning_playbook';
-  TP.playbookCommit = TP.playbookCommit || '7554a51db292242213292d1fa939dc87ffc7be59';
+  TP.playbookCommit = TP.playbookCommit || '7554a51f5d3002ba90308d39701b586f5a9b962e';
   TP.playbookRawLineUrl = TP.playbookRawLineUrl || function (lineStart, lineEnd) {
     var frag = '#L' + lineStart + (lineEnd && lineEnd !== lineStart ? '-L' + lineEnd : '');
     return TP.playbookUrl + '/blob/' + TP.playbookCommit + '/README.md?plain=1' + frag;
@@ -27,7 +27,7 @@
       authors: 'Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch, Elena Buchatskaya, Trevor Cai, Eliza Rutherford, et al.',
       year: '2022',
       title: 'Training Compute-Optimal Large Language Models',
-      venue: 'Advances in Neural Information Processing Systems 35 (NeurIPS 2022)',
+      venue: 'arXiv:2203.15556',
       url: 'https://arxiv.org/abs/2203.15556'
     },
     hagele2024: {
@@ -44,27 +44,33 @@
       venue: 'arXiv:2309.14322 (ICLR 2024)',
       url: 'https://arxiv.org/abs/2309.14322'
     },
-    sutton2019: {
-      authors: 'Richard S. Sutton',
-      year: '2019',
-      title: 'The Bitter Lesson',
-      venue: 'Essay, Incomplete Ideas (blog), 13 March 2019',
-      url: 'http://www.incompleteideas.net/IncIdeas/BitterLesson.html',
-      note: 'An opinion essay, not a peer-reviewed paper.'
+    wang2022: {
+      authors: 'Yuqing Wang, Minshuo Chen, Tuo Zhao, Molei Tao',
+      year: '2022',
+      title: 'Large Learning Rate Tames Homogeneity: Convergence and Balancing Effect',
+      venue: 'arXiv:2110.03677 (ICLR 2022)',
+      url: 'https://arxiv.org/abs/2110.03677'
     },
-    dosovitskiy2021: {
-      authors: 'Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, Neil Houlsby',
-      year: '2021',
-      title: 'An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale',
-      venue: 'International Conference on Learning Representations (ICLR 2021)',
-      url: 'https://arxiv.org/abs/2010.11929'
+    lewkowycz2020: {
+      authors: 'Aitor Lewkowycz, Yasaman Bahri, Ethan Dyer, Jascha Sohl-Dickstein, Guy Gur-Ari',
+      year: '2020',
+      title: 'The large learning rate phase of deep learning: the catapult mechanism',
+      venue: 'arXiv:2003.02218',
+      url: 'https://arxiv.org/abs/2003.02218'
     },
-    bommasani2021: {
-      authors: 'Rishi Bommasani, Drew A. Hudson, Ehsan Adeli, et al.',
-      year: '2021',
-      title: 'On the Opportunities and Risks of Foundation Models',
-      venue: 'arXiv:2108.07258',
-      url: 'https://arxiv.org/abs/2108.07258'
+    dehghani2023: {
+      authors: 'Mostafa Dehghani, Josip Djolonga, Basil Mustafa, Piotr Padlewski, Jonathan Heek, Justin Gilmer, et al.',
+      year: '2023',
+      title: 'Scaling Vision Transformers to 22 Billion Parameters',
+      venue: 'arXiv:2302.05442',
+      url: 'https://arxiv.org/abs/2302.05442'
+    },
+    chowdhery2022: {
+      authors: 'Aakanksha Chowdhery, Sharan Narang, Jacob Devlin, Maarten Bosma, Gaurav Mishra, Adam Roberts, et al.',
+      year: '2022',
+      title: 'PaLM: Scaling Language Modeling with Pathways',
+      venue: 'arXiv:2204.02311',
+      url: 'https://arxiv.org/abs/2204.02311'
     },
     he2019: {
       authors: 'Kaiming He, Ross Girshick, Piotr Doll\u00e1r',
@@ -73,26 +79,12 @@
       venue: 'IEEE/CVF International Conference on Computer Vision (ICCV 2019)',
       url: 'https://arxiv.org/abs/1811.08883'
     },
-    kornblith2019: {
-      authors: 'Simon Kornblith, Jonathon Shlens, Quoc V. Le',
-      year: '2019',
-      title: 'Do Better ImageNet Models Transfer Better?',
-      venue: 'IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2019)',
-      url: 'https://arxiv.org/abs/1805.08974'
-    },
     raghu2019: {
       authors: 'Maithra Raghu, Chiyuan Zhang, Jon Kleinberg, Samy Bengio',
       year: '2019',
       title: 'Transfusion: Understanding Transfer Learning for Medical Imaging',
       venue: 'Advances in Neural Information Processing Systems (NeurIPS 2019)',
       url: 'https://arxiv.org/abs/1902.07208'
-    },
-    hu2022: {
-      authors: 'Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, Weizhu Chen',
-      year: '2022',
-      title: 'LoRA: Low-Rank Adaptation of Large Language Models',
-      venue: 'International Conference on Learning Representations (ICLR 2022)',
-      url: 'https://arxiv.org/abs/2106.09685'
     },
     playbook: {
       authors: 'Varun Godbole, George E. Dahl, Justin Gilmer, Christopher J. Shallue, Zachary Nado',
@@ -116,20 +108,6 @@
       venue: 'arXiv:1812.06162',
       url: 'https://arxiv.org/abs/1812.06162'
     },
-    zhang2019: {
-      authors: 'Guodong Zhang, Lala Li, Zachary Nado, James Martens, Sushant Sachdeva, George E. Dahl, Christopher J. Shallue, Roger Grosse',
-      year: '2019',
-      title: 'Which Algorithmic Choices Matter at Which Batch Sizes? Insights From a Noisy Quadratic Model',
-      venue: 'Advances in Neural Information Processing Systems (NeurIPS 2019)',
-      url: 'https://arxiv.org/abs/1907.04164'
-    },
-    zhang2024: {
-      authors: 'Hanlin Zhang, Depen Morwani, Nikhil Vyas, Jingfeng Wu, Difan Zou, Udaya Ghai, Dean Foster, Sham Kakade',
-      year: '2024',
-      title: 'How Does Critical Batch Size Scale in Pre-training?',
-      venue: 'arXiv:2410.21676',
-      url: 'https://arxiv.org/abs/2410.21676'
-    },
     bergstra2012: {
       authors: 'James Bergstra, Yoshua Bengio',
       year: '2012',
@@ -144,41 +122,6 @@
       venue: 'arXiv:1706.03200',
       url: 'https://arxiv.org/abs/1706.03200'
     },
-    owen1998: {
-      authors: 'Art B. Owen',
-      year: '1998',
-      title: "Scrambling Sobol' and Niederreiter-Xing Points",
-      venue: 'Journal of Complexity, 14(4), 466-489',
-      url: 'https://doi.org/10.1006/jcom.1998.0487'
-    },
-    joe2008: {
-      authors: 'Stephen Joe, Frances Y. Kuo',
-      year: '2008',
-      title: 'Constructing Sobol Sequences with Better Two-Dimensional Projections',
-      venue: 'SIAM Journal on Scientific Computing, 30(5), 2635-2654',
-      url: 'https://doi.org/10.1137/070709359'
-    },
-    balandat2020: {
-      authors: 'Maximilian Balandat, Brian Karrer, Daniel R. Jiang, Samuel Daulton, Benjamin Letham, Andrew Gordon Wilson, Eytan Bakshy',
-      year: '2020',
-      title: 'BoTorch: A Framework for Efficient Monte-Carlo Bayesian Optimization',
-      venue: 'Advances in Neural Information Processing Systems 33 (NeurIPS 2020)',
-      url: 'https://arxiv.org/abs/1910.06403'
-    },
-    akiba2019: {
-      authors: 'Takuya Akiba, Shotaro Sano, Toshihiko Yanase, Takeru Ohta, Masanori Koyama',
-      year: '2019',
-      title: 'Optuna: A Next-generation Hyperparameter Optimization Framework',
-      venue: 'Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining (KDD 2019)',
-      url: 'https://arxiv.org/abs/1907.10902'
-    },
-    li2020: {
-      authors: 'Liam Li, Kevin Jamieson, Afshin Rostamizadeh, Ekaterina Gonina, Jonathan Ben-Tzur, Moritz Hardt, Benjamin Recht, Ameet Talwalkar',
-      year: '2020',
-      title: 'A System for Massively Parallel Hyperparameter Tuning',
-      venue: 'Proceedings of Machine Learning and Systems (MLSys 2020)',
-      url: 'https://arxiv.org/abs/1810.05934'
-    },
     choi2019: {
       authors: 'Dami Choi, Christopher J. Shallue, Zachary Nado, Jaehoon Lee, Chris J. Maddison, George E. Dahl',
       year: '2019',
@@ -187,11 +130,11 @@
       url: 'https://arxiv.org/abs/1910.05446'
     },
     jordan2024muon: {
-      authors: 'Keller Jordan',
+      authors: 'Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker Newhouse, Jeremy Bernstein',
       year: '2024',
       title: 'Muon: An optimizer for hidden layers in neural networks',
-      venue: 'Technical blog post (https://kellerjordan.github.io/posts/muon/)',
-      url: 'https://github.com/KellerJordan/Muon'
+      venue: 'Technical blog post',
+      url: 'https://kellerjordan.github.io/posts/muon/'
     },
     liu2025muon: {
       authors: 'Jingyuan Liu, Jianlin Su, Xingcheng Yao, Zhejun Jiang, Guokun Lai, Yulun Du, Yidao Qin, Weixin Xu, Enzhe Lu, Junjie Yan, Yanru Chen, Huabin Zheng, et al.',
@@ -214,13 +157,6 @@
       venue: 'arXiv:2409.11321 (ICLR 2025)',
       url: 'https://arxiv.org/abs/2409.11321'
     },
-    defazio2023: {
-      authors: 'Aaron Defazio, Ashok Cutkosky, Harsh Mehta, Konstantin Mishchenko',
-      year: '2023',
-      title: 'When, Why and How Much? Adaptive Learning Rate Scheduling by Refinement',
-      venue: 'arXiv:2310.07831',
-      url: 'https://arxiv.org/abs/2310.07831'
-    },
     defazio2024: {
       authors: 'Aaron Defazio, Xingyu Alice Yang, Harsh Mehta, Konstantin Mishchenko, Ahmed Khaled, Ashok Cutkosky',
       year: '2024',
@@ -236,14 +172,14 @@
       url: 'https://arxiv.org/abs/2203.03466'
     },
     bouthillier2021: {
-      authors: 'Xavier Bouthillier, Pierre Delaunay, Mirko Bronzi, Assya Trofimov, Brennan Nichyporuk, Justin Szeto, Nazanin Mohammadi Sepahvand, Edward Raff, Kanika Madan, Voleti Vikram, Samira Ebrahimi Kahou, Vincent Michalski, Tal Arbel, Chris Pal, Gael Varoquaux, Pascal Vincent',
+      authors: 'Xavier Bouthillier, Pierre Delaunay, Mirko Bronzi, Assya Trofimov, Brennan Nichyporuk, Justin Szeto, Nazanin Mohammadi Sepahvand, Edward Raff, Kanika Madan, Vikram Voleti, Samira Ebrahimi Kahou, Vincent Michalski, Tal Arbel, Chris Pal, Gael Varoquaux, Pascal Vincent',
       year: '2021',
       title: 'Accounting for Variance in Machine Learning Benchmarks',
       venue: 'Proceedings of Machine Learning and Systems (MLSys 2021)',
       url: 'https://arxiv.org/abs/2103.03098'
     },
     gilmer2021: {
-      authors: 'Justin Gilmer, Behrooz Ghorbani, Ankush Garg, Sameer Kumar, Ying Xiao, Yanping Huang, Gregory Guresh, David Cardoze, Surya Ganguli, George E. Dahl',
+      authors: 'Justin Gilmer, Behrooz Ghorbani, Ankush Garg, Sneha Kudugunta, Behnam Neyshabur, David Cardoze, George E. Dahl, Zachary Nado, Orhan Firat',
       year: '2022',
       title: 'A Loss Curvature Perspective on Training Instabilities of Deep Learning Models',
       venue: 'International Conference on Learning Representations (ICLR 2022)',
@@ -329,9 +265,9 @@
     nesterov1983: {
       authors: 'Yurii Nesterov',
       year: '1983',
-      title: 'A method for solving the convex programming problem with convergence rate O(1/k^2)',
+      title: 'A method of solving a convex programming problem with convergence rate O(1/k^2)',
       venue: 'Doklady Akademii Nauk SSSR, 269, 543-547',
-      url: 'https://scholar.google.com/scholar?q=Nesterov+1983+convergence+rate'
+      url: 'https://www.mathnet.ru/eng/dan46009'
     },
     sutskever2013: {
       authors: 'Ilya Sutskever, James Martens, George Dahl, Geoffrey Hinton',
@@ -381,20 +317,6 @@
       title: 'Bayesian Optimization with Unknown Constraints',
       venue: 'Proceedings of the 30th Conference on Uncertainty in Artificial Intelligence (UAI 2014)',
       url: 'https://arxiv.org/abs/1403.5607'
-    },
-    dwork2015: {
-      authors: 'Cynthia Dwork, Vitaly Feldman, Moritz Hardt, Toniann Pitassi, Omer Reingold, Aaron Roth',
-      year: '2015',
-      title: 'The Reusable Holdout: Preserving Validity in Adaptive Data Analysis',
-      venue: 'Science, 349(6248), 636-638',
-      url: 'https://doi.org/10.1126/science.aaa9375'
-    },
-    ansel2024: {
-      authors: 'Jason Ansel, Edward Yang, Horace He, Natalia Gimelshein, Animesh Jain, Michael Voznesensky, Bin Bao, et al.',
-      year: '2024',
-      title: 'PyTorch 2: Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation',
-      venue: 'Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS 2024), Vol. 2, 929-947',
-      url: 'https://doi.org/10.1145/3620665.3640366'
     },
     zhao2023: {
       authors: 'Yanli Zhao, Andrew Gu, Rohan Varma, Liang Luo, Chien-Chin Huang, Min Xu, Less Wright, Hamid Shojanazeri, Myle Ott, Sam Shleifer, Alban Desmaison, Can Balioglu, et al.',

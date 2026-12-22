@@ -17,7 +17,7 @@
   var SVGNS = 'http://www.w3.org/2000/svg';
 
   function cfg() { return global.BLOG_FLOWMAP || TP.flowmapData || {}; }
-  var DATA, PB, SRC_LINK_LABEL, TERRITORIES, ENTRIES, STEPS, VBW, VBH, NW, NH, DW, DH, TIP, POS, EDGES, BY_ID, BY_ENTRY;
+  var DATA, PB, SRC_LINK_LABEL, TERRITORIES, ENTRIES, LIMITS, STEPS, VBW, VBH, NW, NH, DW, DH, TIP, POS, EDGES, BY_ID, BY_ENTRY;
   function loadSpec() {
     DATA = cfg();
     PB = DATA.sourceBaseUrl || '';
@@ -25,6 +25,7 @@
     TERRITORIES = DATA.territories || DATA.phases || [];
     ENTRIES = DATA.entries || [];
     STEPS = DATA.steps || [];
+    LIMITS = DATA.limits || [];
     VBW = DATA.vbW || 1160;
     VBH = DATA.vbH || 676;
     NW = DATA.nw || 144;
@@ -81,8 +82,8 @@
     var out = { post: 0, step: '', entry: '' };
     try {
       var sp = new global.URLSearchParams(global.location ? global.location.search : '');
-      var pv = parseInt(sp.get('post') || '0', 10);
-      if (pv >= 1 && pv <= 9) out.post = pv;
+      var pv = (sp.get('post') || '').toUpperCase();
+      if (postEntry(pv)) out.post = markOf(postEntry(pv));
       out.step = sp.get('step') || '';
       out.entry = sp.get('entry') || '';
     } catch (e) {}
@@ -94,10 +95,17 @@
     var root = (doc.body && doc.body.getAttribute('data-root')) || '';
     var entry = (TP.pages || []).filter(function (p) { return p.file === page; })[0];
     var q = readQuery();
-    var post = entry && !entry.unnumbered && entry.num >= 1 && entry.num <= 9 ? entry.num : q.post;
+    var post = entry && (!entry.unnumbered || entry.mark) ? markOf(entry) : q.post;
     return { root: root, post: post, queryPost: q.post, queryStep: q.step, queryEntry: q.entry };
   }
-  function postEntry(n) { return (TP.pages || []).filter(function (p) { return p.num === n && !p.unnumbered; })[0]; }
+  /* A post is known by its number, or by a letter (mark) when it sits outside the numbered order. */
+  function markOf(p) { return p.mark || p.num; }
+  function postEntry(n) { return (TP.pages || []).filter(function (p) { return (!p.unnumbered || p.mark) && String(markOf(p)) === String(n); })[0]; }
+  function postName(n) { return (/^\d+$/.test(String(n)) ? 'Part ' : 'Workshop ') + n; }
+  function postNames(ns) {
+    var all = ns.map(postName), last = all.pop();
+    return all.length ? all.join(', ') + (all.length > 1 ? ',' : '') + ' and ' + last : last;
+  }
   function postHref(root, n, hash) {
     var en = postEntry(n);
     return en ? root + en.file + (hash ? '#' + hash : '') : '#';
@@ -105,7 +113,7 @@
 
   function metaText(st, isHere) {
     var others = st.posts.filter(function (p) { return !isHere || p !== isHere; });
-    return isHere ? 'This part' + (others.length ? ' and Part ' + others.join(', ') : '') : 'Part ' + st.posts.join(', ');
+    return isHere ? 'This post' + (others.length ? ' and ' + postNames(others) : '') : postNames(st.posts);
   }
   function territoryOf(id) { return TERRITORIES.filter(function (t) { return t.id === id; })[0]; }
   function isConnected(fromId, toId) {
@@ -145,14 +153,15 @@
     var head = h('div', { class: 'pmap-head' });
     var headTop = h('div', { class: 'pmap-head-top' });
     var headTitle = activePost
-      ? 'Tuning process flowchart (Part ' + activePost + ' highlighted)'
+      ? 'Tuning process flowchart (' + postName(activePost) + ' highlighted)'
       : 'The tuning process flowchart';
     headTop.appendChild(h('h2', { class: 'pmap-title', id: uid + '-title' }, headTitle));
     var key = h('ul', { class: 'pmap-key', 'aria-label': 'Flowchart key' });
     key.appendChild(h('li', null, [h('span', { class: 'pmap-key-icon is-action', 'aria-hidden': 'true' }), 'Action']));
-    key.appendChild(h('li', null, [h('span', { class: 'pmap-key-icon is-decision', 'aria-hidden': 'true' }), 'Decision']));
-    key.appendChild(h('li', null, [h('span', { class: 'pmap-key-badge', 'aria-hidden': 'true' }, '4'), 'Part number']));
-    if (activePost) key.appendChild(h('li', null, [h('span', { class: 'pmap-key-badge is-here', 'aria-hidden': 'true' }, String(activePost)), 'Part ' + activePost]));
+    key.appendChild(h('li', null, [h('span', { class: 'pmap-key-icon is-decision', 'aria-hidden': 'true' }), 'Question']));
+    if (LIMITS.length) key.appendChild(h('li', null, [h('span', { class: 'pmap-key-icon is-fix', 'aria-hidden': 'true' }), 'Fix for a bottleneck']));
+    key.appendChild(h('li', null, [h('span', { class: 'pmap-key-badge', 'aria-hidden': 'true' }, '4'), 'Part or workshop']));
+    if (activePost) key.appendChild(h('li', null, [h('span', { class: 'pmap-key-badge is-here', 'aria-hidden': 'true' }, String(activePost)), postName(activePost)]));
     key.appendChild(h('li', null, [h('span', { class: 'pmap-key-trail', 'aria-hidden': 'true' }), 'Walked path']));
     headTop.appendChild(key);
     head.appendChild(headTop);
@@ -164,11 +173,11 @@
       filterBar = h('div', { class: 'pmap-filter-bar' });
       filterBar.appendChild(h('span', { class: 'pmap-filter-text' }, [
         'Highlighting steps for ',
-        h('strong', null, 'Part ' + info.queryPost + (pEntry ? ': ' + pEntry.title : ''))
+        h('strong', null, postName(info.queryPost) + (pEntry ? ': ' + pEntry.title : ''))
       ]));
       var btns = h('span', { class: 'pmap-filter-actions' });
       if (pEntry) {
-        btns.appendChild(h('a', { class: 'pmap-filter-link', href: postHref(info.root, info.queryPost) }, '← Back to Part ' + info.queryPost));
+        btns.appendChild(h('a', { class: 'pmap-filter-link', href: postHref(info.root, info.queryPost) }, '← Back to ' + postName(info.queryPost)));
       }
       var clearBtn = h('button', { type: 'button', class: 'pmap-filter-clear' }, 'Clear highlight');
       clearBtn.addEventListener('click', function () {
@@ -208,7 +217,37 @@
       entryBar.appendChild(resetBtn);
       head.appendChild(entryBar);
     }
+    if (LIMITS.length) {
+      var limitBar = h('div', { class: 'pmap-entries pmap-limits', role: 'group', 'aria-label': 'Go straight to a bottleneck' });
+      limitBar.appendChild(h('span', { class: 'pmap-entries-label' }, 'What is holding you back?'));
+      LIMITS.forEach(function (lm) {
+        var b = h('button', { type: 'button', class: 'pmap-entry-btn is-limit' }, lm.label);
+        b.addEventListener('click', function () {
+          activeEntry = '';
+          updateEntryButtons();
+          resetTrailTo(lm.step);
+        });
+        limitBar.appendChild(b);
+      });
+      head.appendChild(limitBar);
+    }
     mapEl.appendChild(head);
+
+    /* The current question and its answers sit above the map, so a click and its effect are both in view. */
+    var ask = h('div', { class: 'pmap-ask' });
+    var askText = h('p', { class: 'pmap-ask-text' });
+    var askBtns = h('div', { class: 'pmap-ask-btns' });
+    var backBtn = h('button', { type: 'button', class: 'pmap-back-btn' }, '← Back');
+    backBtn.addEventListener('click', function () {
+      if (state.trailEdges.length) {
+        var last = state.trailEdges.pop().split('->');
+        if (!state.trailEdges.some(function (t) { return t.split('->').indexOf(last[1]) >= 0; })) {
+          state.trailNodes = state.trailNodes.filter(function (k) { return k !== last[1]; });
+        }
+        select(last[0]);
+      }
+    });
+    ask.appendChild(askText); ask.appendChild(askBtns);
 
     function updateEntryButtons() {
       Object.keys(entryBtns).forEach(function (k) {
@@ -221,6 +260,7 @@
 
     /* ----- wide view: SVG ----- */
     var desk = h('div', { class: 'pmap-desk' });
+    desk.appendChild(ask);
     var svg = s('svg', { viewBox: '0 0 ' + VBW + ' ' + VBH, class: 'pmap-svg', role: 'group', 'aria-labelledby': uid + '-title' });
     var defs = s('defs');
     function makeArrow(suffix, cls, size) {
@@ -229,6 +269,7 @@
       return m;
     }
     defs.appendChild(makeArrow('-arrow', 'pmap-arrowhead', 6.5));
+    defs.appendChild(makeArrow('-arrow-loop', 'pmap-arrowhead is-loop', 15));
     defs.appendChild(makeArrow('-arrow-on', 'pmap-arrowhead is-on', 7.5));
     defs.appendChild(makeArrow('-arrow-trail', 'pmap-arrowhead is-trail', 7.5));
     svg.appendChild(defs);
@@ -239,8 +280,8 @@
       if (tr.x == null) return;
       var g = s('g', { class: 'pmap-territory tone-' + (tr.tone || 'model') + (zone === tr.id ? ' is-zone' : ''), 'data-territory': tr.id });
       g.appendChild(s('rect', { x: tr.x, y: tr.y, width: tr.w, height: tr.h, rx: 12, class: 'pmap-territory-bg' }));
-      var t = s('text', { x: tr.x + 16, y: tr.y + 24, class: 'pmap-territory-label' });
-      t.textContent = tr.n + ' · ' + tr.name;
+      var t = s('text', { x: tr.x + 12, y: tr.y + 24, class: 'pmap-territory-label' });
+      t.textContent = (tr.n ? tr.n + ' · ' : '') + tr.name;
       g.appendChild(t);
       if (tr.posts) {
         var tp = s('text', { x: tr.x + tr.w - 16, y: tr.y + 24, class: 'pmap-territory-posts', 'text-anchor': 'end' });
@@ -255,10 +296,10 @@
     var edgeLayer = s('g', { class: 'pmap-edges', 'aria-hidden': 'true' });
     EDGES.forEach(function (ed) {
       var g = s('g', { class: 'pmap-edge ' + (ed.cls || '') });
-      var line = s('path', { d: roundedPath(ed.points, 8), class: 'pmap-edge-line', 'marker-end': 'url(#' + uid + '-arrow)' });
+      var line = s('path', { d: roundedPath(ed.points, 8), class: 'pmap-edge-line', 'marker-end': 'url(#' + uid + (ed.cls === 'is-loop' ? '-arrow-loop' : '-arrow') + ')' });
       g.appendChild(line);
       if (ed.label) {
-        var pw = Math.max(24, Math.round(ed.label.length * 6.0 + 10));
+        var pw = Math.max(24, Math.round(ed.label.length * 6.6 + 12));
         var ph = 18;
         g.appendChild(s('rect', { x: ed.lx - pw / 2, y: ed.ly - ph / 2, width: pw, height: ph, rx: 9, class: 'pmap-edge-pill' }));
         var lt = s('text', { x: ed.lx, y: ed.ly + 4, class: 'pmap-edge-label', 'text-anchor': 'middle' });
@@ -266,7 +307,7 @@
         g.appendChild(lt);
       }
       edgeLayer.appendChild(g);
-      edgeEls.push({ g: g, line: line, from: ed.from, to: ed.to });
+      edgeEls.push({ g: g, line: line, from: ed.from, to: ed.to, loop: ed.cls === 'is-loop' });
     });
     svg.appendChild(edgeLayer);
 
@@ -287,9 +328,9 @@
       var hh = st.kind === 'decision' ? DH : NH;
       var isHere = activePost && st.posts.indexOf(activePost) >= 0;
       var g = s('g', {
-        class: 'pmap-node is-' + st.kind + (isHere ? ' is-here' : '') + (zone && st.phase === zone ? ' is-zone' : ''),
+        class: 'pmap-node is-' + st.kind + (st.fix ? ' is-fix' : '') + (isHere ? ' is-here' : '') + (zone && st.phase === zone ? ' is-zone' : ''),
         'data-step': st.id, tabindex: '0', role: 'button', 'aria-pressed': 'false',
-        'aria-label': 'Step ' + st.num + ', ' + (st.kind === 'decision' ? 'decision: ' : '') + st.title + '. Covered in Part ' + st.posts.join(' and ') + (isHere ? ' (highlighted)' : '') + '.'
+        'aria-label': 'Step ' + st.num + ', ' + (st.kind === 'decision' ? 'decision: ' : '') + st.title + '. Covered in ' + postNames(st.posts) + (isHere ? ' (highlighted)' : '') + '.'
       });
       var ring = shapeFor(st); ring.setAttribute('class', 'pmap-ring');
       g.appendChild(ring);
@@ -306,7 +347,7 @@
 
       var n = st.label.length;
       st.label.forEach(function (line, i) {
-        var t = s('text', { x: c.x, y: c.y + (i - (n - 1) / 2) * 15.5 + 4.5, class: 'pmap-node-label', 'text-anchor': 'middle' });
+        var t = s('text', { x: c.x, y: c.y + (i - (n - 1) / 2) * 16 + 4.5, class: 'pmap-node-label', 'text-anchor': 'middle' });
         t.textContent = line;
         g.appendChild(t);
       });
@@ -378,14 +419,14 @@
     TERRITORIES.forEach(function (tr) {
       var li = h('li', { class: 'pmap-phase' + (zone === tr.id ? ' is-zone' : '') });
       li.appendChild(h('div', { class: 'pmap-phase-head' }, [
-        h('span', { class: 'pmap-phase-num', 'aria-hidden': 'true' }, String(tr.n)),
+        tr.n ? h('span', { class: 'pmap-phase-num', 'aria-hidden': 'true' }, String(tr.n)) : null,
         h('span', { class: 'pmap-phase-name' }, tr.name),
         h('span', { class: 'pmap-phase-posts' }, tr.posts || '')
       ]));
       var ol = h('ol', { class: 'pmap-steps' });
       STEPS.filter(function (st) { return st.phase === tr.id; }).forEach(function (st) {
         var isHere = activePost && st.posts.indexOf(activePost) >= 0;
-        var item = h('li', { class: 'pmap-step is-' + st.kind + (isHere ? ' is-here' : ''), 'data-step': st.id });
+        var item = h('li', { class: 'pmap-step is-' + st.kind + (st.fix ? ' is-fix' : '') + (isHere ? ' is-here' : ''), 'data-step': st.id });
         var pid = uid + '-p-' + st.id;
         var btn = h('button', { type: 'button', class: 'pmap-step-btn', 'aria-expanded': 'false', 'aria-controls': pid }, [
           h('span', { class: 'pmap-step-icon', 'aria-hidden': 'true' }, String(st.num)),
@@ -412,7 +453,7 @@
     /* ----- shared inspector / trail logic ----- */
     function linkList(st, ul) {
       st.links.forEach(function (lk) {
-        var a = h('a', { href: postHref(info.root, lk.post, lk.hash) }, [h('span', { class: 'pmap-link-part' }, 'Part ' + lk.post), lk.label]);
+        var a = h('a', { href: postHref(info.root, lk.post, lk.hash) }, [h('span', { class: 'pmap-link-part' }, postName(lk.post)), lk.label]);
         if (activePost && lk.post === activePost) a.appendChild(h('span', { class: 'pmap-link-here' }, ' (highlighted)'));
         ul.appendChild(h('li', null, a));
       });
@@ -459,9 +500,27 @@
       if (!BY_ID[id]) return;
       if (state.sel) {
         state.trailEdges.push(state.sel + '->' + id);
+        travel(state.sel, id);
       }
       if (state.trailNodes.indexOf(id) < 0) state.trailNodes.push(id);
       select(id);
+    }
+
+    /* Send a marker along the arrow that was just followed, so the eye arrives with it. */
+    function travel(from, to) {
+      if (global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var ed = edgeEls.filter(function (x) { return x.from === from && x.to === to; })[0];
+      if (!ed || !ed.line.getTotalLength || !desk.offsetWidth) return;
+      var len = ed.line.getTotalLength(), ms = Math.max(450, Math.min(1100, len * 1.6)), t0 = null;
+      var dot = s('circle', { r: 7, class: 'pmap-traveller' });
+      svg.appendChild(dot);
+      (function step(now) {
+        if (t0 === null) t0 = now;
+        var v = Math.min(1, Math.max(0, (now - t0) / ms)), q = ed.line.getPointAtLength(len * v * v * (3 - 2 * v));
+        dot.setAttribute('cx', q.x); dot.setAttribute('cy', q.y);
+        if (v < 1) global.requestAnimationFrame(step);
+        else svg.removeChild(dot);
+      })(global.performance.now());
     }
 
     function select(id) {
@@ -480,7 +539,7 @@
         var inTrail = state.trailEdges.indexOf(ed.from + '->' + ed.to) >= 0;
         ed.g.classList.toggle('is-on', touching);
         ed.g.classList.toggle('is-trail', inTrail && !touching);
-        var mk = touching ? '-arrow-on' : (inTrail ? '-arrow-trail' : '-arrow');
+        var mk = touching ? '-arrow-on' : (inTrail ? '-arrow-trail' : (ed.loop ? '-arrow-loop' : '-arrow'));
         ed.line.setAttribute('marker-end', 'url(#' + uid + mk + ')');
       });
 
@@ -488,6 +547,18 @@
       iKicker.textContent = 'Step ' + st.num + ' of ' + STEPS.length + ' · ' + (tr ? tr.name : '') + (st.kind === 'decision' ? ' · Decision' : '');
       iTitle.textContent = st.title;
       iWhat.textContent = st.what;
+      askText.textContent = st.title;
+      askBtns.innerHTML = '';
+      st.next.forEach(function (nx) {
+        var b = h('button', { type: 'button', class: 'pmap-ask-btn' }, nx.answer || nx.label || 'Next');
+        b.addEventListener('click', function () {
+          walkTo(nx.target);
+          var f = askBtns.querySelector('.pmap-ask-btn');
+          if (f) f.focus({ preventScroll: true });
+        });
+        askBtns.appendChild(b);
+      });
+      if (state.trailEdges.length) askBtns.appendChild(backBtn);
       pbLine(st, iPb);
 
       if (state.trailNodes.length > 1) {
